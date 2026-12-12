@@ -1,127 +1,186 @@
-import { TIME_PATTERN, validateActivity } from '../utils/activities.js'
-import { isDateKey } from '../utils/dates.js'
+import { liveQuery } from 'dexie'
+import { mergeWorkspace, parseBackup, validateWorkspace } from '../data/backup.js'
+import { Repository, WorkspaceDatabase } from '../data/database.js'
+import { COLLECTIONS, emptyWorkspace, migrateLegacy, STORAGE_KEY, tagKey } from '../data/workspaceModel.js'
 
-export const STORAGE_KEY = 'overthinker.workspace.v1'
-export const MENTAL_STATES = ['Focused', 'In flow', 'Distracted', 'Overthinking', 'Curious', 'Calm', 'Stuck', 'Tired']
+const STATE_KEY = 'workspace'
+const MIGRATION_KEY = 'legacy-v1'
 
-export function emptyWorkspace() {
-  return {
-    version: 1,
-    activities: [],
-    notes: [],
-    observations: [],
-    customTags: [],
-    sessions: [],
-    reflections: [],
-    timer: null,
-    timerMode: 'focus',
-    preferences: {
-      name: '',
-      theme: 'system',
-      sidebarCollapsed: false,
-      focusMinutes: 25,
-      breakMinutes: 5,
-      focusActivityId: null,
-    },
+function loggedEvent(before, next) {
+  const previous = before.timer
+  const current = next.timer
+  if (!previous && current) return { sessionId: current.id, type: 'started', timestamp: current.startedAt }
+  if (previous && !current) {
+    const session = next.sessions.find(row => row.id === previous.id)
+    return session && { sessionId: session.id, type: session.status, timestamp: session.endedAt }
   }
+  if (previous && current && previous.id === current.id && (previous.endsAt === null) !== (current.endsAt === null)) {
+    return { sessionId: current.id, type: current.endsAt === null ? 'paused' : 'resumed', timestamp: current.changedAt }
+  }
+  return null
 }
 
-const isString = value => typeof value === 'string'
-const isNumber = value => Number.isFinite(value) && Math.abs(value) <= 8.64e15
-const isLink = value => value === null || isString(value)
-const isTimestamp = value => value === null || isNumber(value)
-const validList = (value, check) => Array.isArray(value) && value.every(check)
-const validMinutes = (value, min) => Number.isInteger(value) && value >= min && value <= 180
-const validMode = value => value === 'focus' || value === 'break'
-
-function validActivity(activity) {
-  return activity && ['id', 'title', 'date', 'start', 'end', 'category'].every(field => isString(activity[field])) &&
-    [activity.start, activity.end].every(time => !time || TIME_PATTERN.test(time)) &&
-    validList(activity.tags, isString) && isTimestamp(activity.completedAt) &&
-    !validateActivity(activity)
+function describeStorageError(error) {
+  if (['QuotaExceededError', 'UnknownError'].includes(error.name)) {
+    return new Error('Browser storage could not complete the change. Your saved workspace was kept.')
+  }
+  if (['MissingAPIError', 'SecurityError', 'OpenFailedError', 'InvalidStateError', 'DatabaseClosedError'].includes(error.name)) {
+    return new Error('IndexedDB is unavailable. Check your browser storage settings and reload.')
+  }
+  return error
 }
 
-function validNote(note) {
-  return note && ['id', 'title', 'body'].every(field => isString(note[field])) &&
-    [note.createdAt, note.updatedAt].every(isNumber) && isLink(note.activityId) && isLink(note.sessionId)
-}
+export class WorkspaceRepository {
+  constructor(database, legacyStorage) {
+    this.db = database
+    this.legacyStorage = legacyStorage
+    this.collections = Object.fromEntries(Object.entries(COLLECTIONS).map(([key, table]) =>
+      [key, new Repository(database.table(table))]
+    ))
+    this.settings = database.table('settings')
+  }
 
-function validObservation(entry) {
-  return entry && isString(entry.id) && isString(entry.tag) && isNumber(entry.timestamp) &&
-    isLink(entry.activityId) && isLink(entry.sessionId)
-}
+  async read() {
+    const [setting, ...rows] = await Promise.all([
+      this.settings.get(STATE_KEY),
+      ...Object.values(this.collections).map(repository => repository.all()),
+    ])
+    const workspace = {
+      ...emptyWorkspace(),
+      ...Object.fromEntries(Object.keys(this.collections).map((key, index) => [key, rows[index]])),
+    }
+    if (setting) {
+      workspace.preferences = setting.preferences
+      workspace.timer = setting.timer
+      workspace.timerMode = setting.timerMode
+    }
+    workspace.observations.sort((a, b) => a.timestamp - b.timestamp)
+    workspace.customTags = workspace.tags.map(tag => tag.label).sort((a, b) => a.localeCompare(b))
+    return { workspace, hasSettings: Boolean(setting) }
+  }
 
-function validSession(session) {
-  return session && isString(session.id) && validMode(session.mode) && isLink(session.activityId) &&
-    [session.startedAt, session.endedAt, session.elapsedMs].every(isNumber) && session.elapsedMs >= 0 &&
-    ['completed', 'stopped', 'reset'].includes(session.status)
-}
+  async write(before, next, forceSettings = false) {
+    validateWorkspace(next)
+    await Promise.all(Object.entries(this.collections).map(([key, repository]) => repository.apply(before[key], next[key])))
+    if (forceSettings || before.timer !== next.timer || before.timerMode !== next.timerMode || before.preferences !== next.preferences) {
+      const { preferences, timer, timerMode } = next
+      await this.settings.put({ key: STATE_KEY, preferences, timer, timerMode })
+    }
+  }
 
-function validTimer(timer) {
-  return timer === null || (timer && isString(timer.id) && validMode(timer.mode) &&
-    isLink(timer.activityId) && isNumber(timer.startedAt) && isTimestamp(timer.endsAt) &&
-    isNumber(timer.durationMs) && isNumber(timer.remainingMs) &&
-    timer.durationMs >= 60_000 && timer.durationMs <= 180 * 60_000 &&
-    timer.remainingMs >= 0 && timer.remainingMs <= timer.durationMs)
-}
+  initialize() {
+    this.initialized ??= this.migrate().catch(error => { throw describeStorageError(error) })
+    return this.initialized
+  }
 
-function validReflection(entry) {
-  return entry && isDateKey(entry.date) && isString(entry.text) && isNumber(entry.updatedAt)
-}
+  async migrate() {
+    let importedRaw = null
+    const warning = await this.db.transaction('rw', this.db.tables, async () => {
+      if (await this.settings.get(MIGRATION_KEY)) return ''
+      let raw
+      try {
+        raw = this.legacyStorage()?.getItem(STORAGE_KEY)
+      } catch {
+        return 'The browser denied access to the previous localStorage workspace. IndexedDB is available.'
+      }
+      if (raw != null) {
+        let previous
+        try {
+          previous = migrateLegacy(JSON.parse(raw))
+          validateWorkspace(previous)
+        } catch {
+          return 'The previous workspace could not be migrated. Its original data is still in localStorage.'
+        }
+        const { workspace, hasSettings } = await this.read()
+        const { next } = mergeWorkspace(workspace, previous, hasSettings)
+        await this.write(workspace, next, true)
+        importedRaw = raw
+      }
+      await this.settings.put({ key: MIGRATION_KEY, done: true })
+      return ''
+    })
+    if (importedRaw !== null) {
+      try {
+        const storage = this.legacyStorage()
+        if (storage?.getItem(STORAGE_KEY) === importedRaw) storage.removeItem(STORAGE_KEY)
+      } catch {
+        return 'The previous workspace was migrated. Its original copy remains in localStorage.'
+      }
+    }
+    return warning
+  }
 
-function validPreferences(preferences) {
-  return preferences && isString(preferences.name) && ['system', 'light', 'dark'].includes(preferences.theme) &&
-    typeof preferences.sidebarCollapsed === 'boolean' && validMinutes(preferences.focusMinutes, 1) &&
-    validMinutes(preferences.breakMinutes, 0) && isLink(preferences.focusActivityId)
-}
+  snapshot() {
+    return this.db.transaction('r', this.db.tables, async () => (await this.read()).workspace)
+  }
 
-function validWorkspace(data) {
-  return data?.version === 1 && validPreferences(data.preferences) && validMode(data.timerMode) &&
-    validTimer(data.timer) && validList(data.activities, validActivity) && validList(data.notes, validNote) &&
-    validList(data.sessions, validSession) && validList(data.observations, validObservation) &&
-    validList(data.reflections, validReflection) && validList(data.customTags, isString)
-}
+  async load() {
+    await this.initialize()
+    return this.snapshot()
+  }
 
-export function createLocalWorkspace(getStorage, events) {
-  function load() {
-    let raw
+  subscribe(listener, onError) {
+    const subscription = liveQuery(() => this.snapshot()).subscribe({
+      next: listener,
+      error: error => onError(describeStorageError(error)),
+    })
+    return () => subscription.unsubscribe()
+  }
+
+  async update(change) {
+    await this.initialize()
     try {
-      raw = getStorage().getItem(STORAGE_KEY)
-    } catch {
-      throw new Error('Browser storage is unavailable. Check your browser settings to save changes.')
+      return await this.db.transaction('rw', this.db.tables, async () => {
+        const { workspace } = await this.read()
+        const next = change(workspace)
+        if (next === workspace) return
+        const now = Date.now()
+        const event = loggedEvent(workspace, next)
+        if (event) next.sessionEvents = [...next.sessionEvents, { ...event, id: crypto.randomUUID() }]
+        if (next.customTags !== workspace.customTags) {
+          const prior = new Map(workspace.tags.map(row => [row.nameKey, row]))
+          next.tags = next.customTags.map(label => {
+            const nameKey = tagKey(label)
+            return prior.get(nameKey) ?? { id: crypto.randomUUID(), label, nameKey, createdAt: now }
+          })
+        }
+        await this.write(workspace, next)
+      })
+    } catch (error) {
+      throw describeStorageError(error)
     }
-    if (raw === null) return emptyWorkspace()
+  }
+
+  async restore(text, replace = false) {
+    const restored = parseBackup(text)
+    await this.initialize()
     try {
-      const data = JSON.parse(raw)
-      if (validWorkspace(data)) return data
-    } catch {
-      // Preserve the stored value so it can be recovered outside the app.
+      return await this.db.transaction('rw', this.db.tables, async () => {
+        const { workspace, hasSettings } = await this.read()
+        const { next, added } = replace
+          ? { next: restored, added: Object.keys(COLLECTIONS).reduce((sum, key) => sum + restored[key].length, 0) }
+          : mergeWorkspace(workspace, restored, hasSettings)
+        await this.write(workspace, next, true)
+        return added
+      })
+    } catch (error) {
+      throw describeStorageError(error)
     }
-    throw new Error('Saved workspace data could not be read. Your existing data is still in browser storage.')
   }
 
-  function update(change) {
-    const current = load()
-    const next = change(current)
-    if (next === current) return current
-    if (!validWorkspace(next)) throw new Error('The workspace change is invalid.')
+  async erase() {
+    await this.initialize()
     try {
-      getStorage().setItem(STORAGE_KEY, JSON.stringify(next))
+      this.legacyStorage()?.removeItem(STORAGE_KEY)
     } catch {
-      throw new Error('Changes could not be saved. Browser storage may be full or disabled.')
+      throw new Error('Browser settings prevented removing the previous localStorage workspace.')
     }
-    return next
+    await this.db.transaction('rw', this.db.tables, async () => {
+      await Promise.all(Object.values(this.collections).map(repository => repository.table.clear()))
+      await this.settings.delete(STATE_KEY)
+      await this.settings.put({ key: MIGRATION_KEY, done: true })
+    })
   }
-
-  function subscribe(listener) {
-    function changed(event) {
-      if (event.key === null || event.key === STORAGE_KEY) listener()
-    }
-    events?.addEventListener('storage', changed)
-    return () => events?.removeEventListener('storage', changed)
-  }
-
-  return { load, update, subscribe }
 }
 
-export const localWorkspace = createLocalWorkspace(() => window.localStorage, globalThis.window)
+export const localWorkspace = new WorkspaceRepository(new WorkspaceDatabase(), () => globalThis.window?.localStorage)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createLocalWorkspace, emptyWorkspace, STORAGE_KEY } from '../src/services/workspace.js'
+import { emptyWorkspace } from '../src/data/workspaceModel.js'
 import { findConflicts, newActivity, validateActivity } from '../src/utils/activities.js'
 import { addDays, addMonths, calendarDays, isDateKey } from '../src/utils/dates.js'
 import { dailySummary, reflectionStreak } from '../src/utils/reflection.js'
@@ -61,30 +61,6 @@ test('stop and reset preserve history and breaks respect preferences', () => {
   assert.equal(reset.sessions[1].status, 'reset')
   const disabled = { ...reset, timerMode: 'break', preferences: { ...reset.preferences, breakMinutes: 0 } }
   assert.equal(startTimer(disabled, 33_000, 'break'), disabled)
-})
-
-test('the local adapter reads the latest state and preserves failed or unreadable writes', () => {
-  const values = new Map()
-  let failWrites = false
-  const storage = {
-    getItem: key => values.get(key) ?? null,
-    setItem: (key, value) => {
-      if (failWrites) throw new Error('quota')
-      values.set(key, value)
-    },
-  }
-  const firstTab = createLocalWorkspace(() => storage)
-  const secondTab = createLocalWorkspace(() => storage)
-  firstTab.update(data => ({ ...data, activities: [newActivity(day, 'First')] }))
-  secondTab.update(data => ({ ...data, customTags: ['Restless'] }))
-  assert.equal(firstTab.load().activities[0].title, 'First')
-  assert.deepEqual(firstTab.load().customTags, ['Restless'])
-  failWrites = true
-  assert.throws(() => secondTab.update(data => ({ ...data, activities: [] })), /could not be saved/)
-  assert.equal(firstTab.load().activities.length, 1)
-  values.set(STORAGE_KEY, '{incomplete')
-  assert.throws(() => firstTab.update(() => emptyWorkspace()), /could not be read/)
-  assert.equal(values.get(STORAGE_KEY), '{incomplete')
 })
 
 test('reflection streaks and daily totals use meaningful local activity', () => {

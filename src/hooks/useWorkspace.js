@@ -1,35 +1,53 @@
 import { useCallback, useEffect, useState } from 'react'
-import { emptyWorkspace, localWorkspace } from '../services/workspace.js'
-
-function initialState(service) {
-  try {
-    return { data: service.load(), error: '' }
-  } catch (error) {
-    return { data: emptyWorkspace(), error: error.message }
-  }
-}
+import { emptyWorkspace } from '../data/workspaceModel.js'
+import { localWorkspace } from '../services/workspace.js'
 
 export function useWorkspace(service = localWorkspace) {
-  const [state, setState] = useState(() => initialState(service))
+  const [data, setData] = useState(emptyWorkspace)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [migrationWarning, setMigrationWarning] = useState('')
 
-  const update = useCallback(change => {
+  const update = useCallback(async change => {
     try {
-      const data = service.update(change)
-      setState({ data, error: '' })
+      await service.update(change)
+      setError('')
       return true
     } catch (error) {
-      setState(previous => ({ ...previous, error: error.message }))
+      setError(error.message)
       return false
     }
   }, [service])
 
-  useEffect(() => service.subscribe(() => {
-    try {
-      setState({ data: service.load(), error: '' })
-    } catch (error) {
-      setState(previous => ({ ...previous, error: error.message }))
+  useEffect(() => {
+    let active = true
+    // Finish migration before observing reads so the live query stays read-only.
+    let stop
+    service.initialize().then(warning => {
+      if (!active) return
+      setMigrationWarning(warning)
+      stop = service.subscribe(workspace => {
+        setData(workspace)
+        setLoading(false)
+      }, error => {
+        setError(error.message)
+        setLoading(false)
+      })
+    }).catch(error => {
+      if (active) {
+        setError(error.message)
+        setLoading(false)
+      }
+    })
+    return () => {
+      active = false
+      stop?.()
     }
-  }), [service])
+  }, [service])
 
-  return { ...state, update }
+  function clearMigrationWarning() {
+    setMigrationWarning('')
+  }
+
+  return { data, loading, error, migrationWarning, update, service, clearMigrationWarning }
 }

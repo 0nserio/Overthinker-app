@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import ActivityEditor from './components/ActivityEditor.jsx'
+import { thoughtTitle } from './utils/thoughts.js'
 import WorkspaceShell, { WORKSPACES } from './components/WorkspaceShell.jsx'
 import { useClock, useTimerCompletion } from './hooks/useClock.js'
 import { useTheme } from './hooks/useTheme.js'
@@ -13,22 +14,24 @@ import Today from './pages/Today.jsx'
 import { newActivity } from './utils/activities.js'
 import { dateKey } from './utils/dates.js'
 
-function currentPage() {
+function currentRoute() {
   const key = window.location.hash.slice(1)
+  if (key === 'notes/thinking') return key
   return WORKSPACES.some(workspace => workspace.key === key) ? key : 'today'
 }
 
 export default function App() {
-  const [page, setPage] = useState(currentPage)
+  const [route, setRoute] = useState(currentRoute)
+  const page = route.split('/')[0]
   const [editor, setEditor] = useState(null)
-  const { data, error, update } = useWorkspace()
+  const { data, error, loading, migrationWarning, update, service, clearMigrationWarning } = useWorkspace()
   const now = new Date(useClock(30_000))
   const today = dateKey(now)
   const dark = useTheme(data.preferences.theme)
   useTimerCompletion(data.timer, update)
 
   useEffect(() => {
-    const onHashChange = () => setPage(currentPage())
+    const onHashChange = () => setRoute(currentRoute())
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
@@ -37,7 +40,7 @@ export default function App() {
     const workspace = WORKSPACES.find(item => item.key === page)
     document.title = `${workspace.title} · Overthinker`
     window.scrollTo(0, 0)
-  }, [page])
+  }, [page, route])
 
   function updatePreferences(patch) {
     return update(current => ({
@@ -57,7 +60,7 @@ export default function App() {
     update(current => ({
       ...current,
       activities: current.activities.map(activity => activity.id === id
-        ? { ...activity, completedAt: activity.completedAt === null ? completedAt : null }
+        ? { ...activity, updatedAt: completedAt, completedAt: activity.completedAt === null ? completedAt : null }
         : activity),
     }))
   }
@@ -69,15 +72,19 @@ export default function App() {
   }
 
   return (
-    <WorkspaceShell page={page} preferences={data.preferences} updatePreferences={updatePreferences} dark={dark} error={error}>
-      {page === 'today' && <Today {...activityActions} data={data} update={update} updatePreferences={updatePreferences}
-        day={today} hour={now.getHours()} onQuickActivity={addQuickActivity} />}
-      {page === 'calendar' && <Calendar {...activityActions} activities={data.activities} today={today} />}
-      {page === 'focus' && <Focus data={data} update={update} updatePreferences={updatePreferences} />}
-      {page === 'notes' && <Notes data={data} update={update} />}
-      {page === 'reflect' && <Reflect data={data} update={update} today={today} />}
-      {page === 'settings' && <Settings preferences={data.preferences} updatePreferences={updatePreferences} />}
-      {editor && <ActivityEditor {...editor} update={update} onClose={() => setEditor(null)} />}
+    <WorkspaceShell page={page} preferences={data.preferences} updatePreferences={updatePreferences} dark={dark} error={error || migrationWarning}>
+      {loading ? <p role="status" className="muted">Opening your workspace…</p> : <>
+        {page === 'today' && <Today {...activityActions} data={data} update={update} updatePreferences={updatePreferences}
+          day={today} hour={now.getHours()} onQuickActivity={addQuickActivity} />}
+        {page === 'calendar' && <Calendar {...activityActions} activities={data.activities} today={today} />}
+        {page === 'focus' && <Focus data={data} update={update} updatePreferences={updatePreferences} />}
+        {page === 'notes' && <Notes data={data} update={update} thinking={route === 'notes/thinking'} onPlan={thought =>
+          setEditor({ activity: newActivity(today, thoughtTitle(thought.body)), exists: false, thought })
+        } onOpenActivity={activityActions.onEditActivity} />}
+        {page === 'reflect' && <Reflect data={data} update={update} today={today} />}
+        {page === 'settings' && <Settings preferences={data.preferences} updatePreferences={updatePreferences} service={service} onErase={clearMigrationWarning} />}
+        {editor && <ActivityEditor {...editor} update={update} onClose={() => setEditor(null)} />}
+      </>}
     </WorkspaceShell>
   )
 }

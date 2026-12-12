@@ -3,9 +3,10 @@ import { AlertCircle, Trash2 } from 'lucide-react'
 import { findConflicts, uniqueLabels, validateActivity } from '../utils/activities.js'
 import Modal from './Modal.jsx'
 
-export default function ActivityEditor({ activity, exists, update, onClose }) {
+export default function ActivityEditor({ activity, exists, thought, update, onClose }) {
   const [draft, setDraft] = useState({ ...activity, tags: activity.tags.join(', ') })
   const [message, setMessage] = useState('')
+  const [pending, setPending] = useState(false)
   const [conflicts, setConflicts] = useState([])
   const [confirmDelete, setConfirmDelete] = useState(false)
 
@@ -16,8 +17,9 @@ export default function ActivityEditor({ activity, exists, update, onClose }) {
     setMessage('')
   }
 
-  function save(event) {
+  async function save(event) {
     event.preventDefault()
+    if (pending) return
     const candidate = {
       ...draft,
       title: draft.title.trim(),
@@ -32,9 +34,11 @@ export default function ActivityEditor({ activity, exists, update, onClose }) {
 
     let newConflicts = []
     let missing = false
-    const saved = update(data => {
+    setPending(true)
+    const saved = await update(data => {
       const existing = data.activities.find(item => item.id === candidate.id)
-      if (exists && !existing) {
+      const source = thought && data.thoughts.find(row => row.id === thought.id && row.updatedAt === thought.updatedAt)
+      if ((exists && !existing) || (thought && !source)) {
         missing = true
         return data
       }
@@ -46,24 +50,26 @@ export default function ActivityEditor({ activity, exists, update, onClose }) {
         newConflicts = overlaps
         return data
       }
-      const value = { ...candidate, completedAt: existing?.completedAt ?? null }
+      const value = { ...candidate, completedAt: existing?.completedAt ?? null, updatedAt: Date.now() }
       return {
         ...data,
+        thoughts: source ? data.thoughts.map(row => row.id === source.id ? { ...row, status: 'do', activityId: value.id, updatedAt: value.updatedAt } : row) : data.thoughts,
         activities: exists ? data.activities.map(item => item.id === value.id ? value : item) : [...data.activities, value],
       }
     })
+    setPending(false)
     if (!saved) setMessage('The activity could not be saved.')
-    else if (missing) setMessage('This activity was removed in another tab.')
+    else if (missing) setMessage(thought ? 'This thought changed in another tab.' : 'This activity was removed in another tab.')
     else if (newConflicts.length) setConflicts(newConflicts)
     else onClose()
   }
 
-  function remove() {
+  async function remove() {
     if (!confirmDelete) {
       setConfirmDelete(true)
       return
     }
-    const saved = update(data => ({
+    const saved = await update(data => ({
       ...data,
       activities: data.activities.filter(item => item.id !== activity.id),
       preferences: {
@@ -103,7 +109,7 @@ export default function ActivityEditor({ activity, exists, update, onClose }) {
             </button>
           )}
           <button className="button" type="button" onClick={onClose}>Cancel</button>
-          <button className="button button-primary" type="submit">{conflicts.length ? 'Save with overlap' : 'Save activity'}</button>
+          <button className="button button-primary" type="submit" disabled={pending}>{conflicts.length ? 'Save with overlap' : 'Save activity'}</button>
         </div>
       </form>
     </Modal>

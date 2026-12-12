@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { FileText, Link2, Plus, Search, Trash2 } from 'lucide-react'
 import Markdown from '../components/Markdown.jsx'
+import ThinkingSpace from '../components/ThinkingSpace.jsx'
+import { thoughtTitle } from '../utils/thoughts.js'
 import Modal from '../components/Modal.jsx'
 import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
 
@@ -10,11 +12,12 @@ function sessionLabel(session) {
   return `${type} · ${date}, ${formatTimestamp(session.startedAt)}`
 }
 
-function NoteEditor({ note, exists, activities, sessions, update, onClose }) {
+function NoteEditor({ note, exists, thought, activities, sessions, update, onClose }) {
   const [draft, setDraft] = useState(note)
   const [preview, setPreview] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [message, setMessage] = useState('')
+  const [pending, setPending] = useState(false)
 
   function change(event) {
     const { name, value } = event.target
@@ -22,8 +25,9 @@ function NoteEditor({ note, exists, activities, sessions, update, onClose }) {
     setMessage('')
   }
 
-  function save(event) {
+  async function save(event) {
     event.preventDefault()
+    if (pending) return
     const title = draft.title.trim()
     const body = draft.body.trim()
     if (!title && !body) {
@@ -35,27 +39,31 @@ function NoteEditor({ note, exists, activities, sessions, update, onClose }) {
       updatedAt: Date.now(), activityId: draft.activityId || null, sessionId: draft.sessionId || null,
     }
     let missing = false
-    const saved = update(data => {
-      if (exists && !data.notes.some(item => item.id === value.id)) {
+    setPending(true)
+    const saved = await update(data => {
+      const source = thought && data.thoughts.find(row => row.id === thought.id && row.updatedAt === thought.updatedAt)
+      if ((exists && !data.notes.some(item => item.id === value.id)) || (thought && !source)) {
         missing = true
         return data
       }
       return {
         ...data,
+        thoughts: source ? data.thoughts.map(row => row.id === source.id ? { ...row, status: 'explore', noteId: value.id, updatedAt: value.updatedAt } : row) : data.thoughts,
         notes: exists ? data.notes.map(item => item.id === value.id ? value : item) : [value, ...data.notes],
       }
     })
+    setPending(false)
     if (!saved) setMessage('The note could not be saved.')
-    else if (missing) setMessage('This note was removed in another tab.')
+    else if (missing) setMessage(thought ? 'This thought changed in another tab.' : 'This note was removed in another tab.')
     else onClose()
   }
 
-  function remove() {
+  async function remove() {
     if (!confirmDelete) {
       setConfirmDelete(true)
       return
     }
-    if (update(data => ({ ...data, notes: data.notes.filter(item => item.id !== note.id) }))) onClose()
+    if (await update(data => ({ ...data, notes: data.notes.filter(item => item.id !== note.id) }))) onClose()
     else setMessage('The note could not be deleted.')
   }
 
@@ -92,14 +100,14 @@ function NoteEditor({ note, exists, activities, sessions, update, onClose }) {
         <div className="modal-actions">
           {exists && <button className="button button-danger mr-auto" type="button" onClick={remove}><Trash2 size={15} />{confirmDelete ? 'Confirm delete' : 'Delete'}</button>}
           <button className="button" type="button" onClick={onClose}>Cancel</button>
-          <button className="button button-primary" type="submit">Save note</button>
+          <button className="button button-primary" type="submit" disabled={pending}>Save note</button>
         </div>
       </form>
     </Modal>
   )
 }
 
-export default function Notes({ data, update }) {
+export default function Notes({ data, update, thinking, onPlan, onOpenActivity }) {
   const [search, setSearch] = useState('')
   const [editor, setEditor] = useState(null)
   const { notes, activities, sessions, timer } = data
@@ -107,45 +115,55 @@ export default function Notes({ data, update }) {
     .sort((first, second) => second.updatedAt - first.updatedAt)
   const sessionOptions = timer ? [timer, ...sessions.slice().reverse()] : sessions.slice().reverse()
 
-  function newNote() {
+  function newNote(thought = null) {
     const now = Date.now()
     setEditor({
       exists: false,
-      note: { id: crypto.randomUUID(), title: '', body: '', createdAt: now, updatedAt: now, activityId: null, sessionId: null },
+      thought,
+      note: {
+        id: crypto.randomUUID(), title: thought ? thoughtTitle(thought.body) : '', body: thought?.body ?? '',
+        createdAt: now, updatedAt: now, activityId: thought?.activityId ?? null, sessionId: thought?.sessionId ?? null,
+      },
     })
   }
 
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <h1>Notes</h1>
-        <button className="button button-primary" type="button" onClick={newNote}><Plus size={17} />New note</button>
-      </div>
-      <label className="search-field"><Search size={18} /><input type="search" aria-label="Search notes" placeholder="Search notes…" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      {!visible.length && (
-        <div className="card empty-panel">
-          <span className="empty-icon"><FileText size={21} /></span>
-          <h2>{search.trim() ? 'No matching notes' : 'A place for your thoughts'}</h2>
-          <p>{search.trim() ? 'Try a different search.' : 'Start a note or capture a thought from Today.'}</p>
+    <>
+      {thinking ? <ThinkingSpace data={data} update={update} onPlan={onPlan} onExplore={newNote}
+        onOpenActivity={onOpenActivity} onOpenNote={note => setEditor({ exists: true, note })} /> : <div className="page-stack">
+        <div className="page-heading">
+          <h1>Notes</h1>
+          <div className="data-actions">
+            <a className="button" href="#notes/thinking">Thinking Space</a>
+            <button className="button button-primary" type="button" onClick={() => newNote()}><Plus size={17} />New note</button>
+          </div>
         </div>
-      )}
-      <ul className="notes-grid">
-        {visible.map(note => {
-          const activity = activities.find(item => item.id === note.activityId)
-          const session = sessionOptions.find(item => item.id === note.sessionId)
-          return (
-            <li key={note.id}>
-              <button className="card note-card" type="button" onClick={() => setEditor({ exists: true, note })}>
-                <span className="note-date">{formatDate(dateKey(new Date(note.updatedAt)), { month: 'short', day: 'numeric' })}</span>
-                <strong>{note.title || 'Untitled note'}</strong>
-                {note.body && <span className="note-excerpt">{note.body}</span>}
-                {Boolean(note.activityId || session) && <span className="note-link"><Link2 size={14} />{[activity?.title ?? (note.activityId ? 'Removed activity' : ''), session && sessionLabel(session)].filter(Boolean).join(' · ')}</span>}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+        <label className="search-field"><Search size={18} /><input type="search" aria-label="Search notes" placeholder="Search notes…" value={search} onChange={event => setSearch(event.target.value)} /></label>
+        {!visible.length && (
+          <div className="card empty-panel">
+            <span className="empty-icon"><FileText size={21} /></span>
+            <h2>{search.trim() ? 'No matching notes' : 'A place for your thoughts'}</h2>
+            <p>{search.trim() ? 'Try a different search.' : 'Start a note or capture a thought from Today.'}</p>
+          </div>
+        )}
+        <ul className="notes-grid">
+          {visible.map(note => {
+            const activity = activities.find(item => item.id === note.activityId)
+            const session = sessionOptions.find(item => item.id === note.sessionId)
+            return (
+              <li key={note.id}>
+                <button className="card note-card" type="button" onClick={() => setEditor({ exists: true, note })}>
+                  <span className="note-date">{formatDate(dateKey(new Date(note.updatedAt)), { month: 'short', day: 'numeric' })}</span>
+                  <strong>{note.title || 'Untitled note'}</strong>
+                  {note.body && <span className="note-excerpt">{note.body}</span>}
+                  {Boolean(note.activityId || session) && <span className="note-link"><Link2 size={14} />{[activity?.title ?? (note.activityId ? 'Removed activity' : ''), session && sessionLabel(session)].filter(Boolean).join(' · ')}</span>}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </div>}
       {editor && <NoteEditor {...editor} activities={activities} sessions={sessionOptions} update={update} onClose={() => setEditor(null)} />}
-    </div>
+    </>
   )
 }

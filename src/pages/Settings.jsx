@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Database, Moon, Monitor, Sun, UserRound } from 'lucide-react'
+import { Moon, Monitor, Sun, UserRound } from 'lucide-react'
+import DataOwnership from '../components/DataOwnership.jsx'
 import SectionCard from '../components/SectionCard.jsx'
 
 const themes = [
@@ -8,14 +9,14 @@ const themes = [
   { value: 'dark', label: 'Dark', icon: Moon },
 ]
 
-export default function Settings({ preferences, updatePreferences }) {
+export default function Settings({ preferences, updatePreferences, service, onErase }) {
   const [draft, setDraft] = useState(null)
   const [status, setStatus] = useState('')
   const name = draft ?? preferences.name
 
-  function save(event) {
+  async function save(event) {
     event.preventDefault()
-    if (updatePreferences({ name: name.trim() })) {
+    if (await updatePreferences({ name: name.trim() })) {
       setDraft(null)
       setStatus('Name saved.')
     } else setStatus('The name could not be saved.')
@@ -41,9 +42,7 @@ export default function Settings({ preferences, updatePreferences }) {
           ))}
         </div>
       </SectionCard>
-      <SectionCard title="Workspace data" icon={Database}>
-        <p className="card-description">Your activities, notes, and reflections are saved in this browser. Clearing site data will remove them.</p>
-      </SectionCard>
+      <DataOwnership service={service} onErase={() => { setDraft(null); setStatus(''); onErase() }} />
     </div>
   )
 }

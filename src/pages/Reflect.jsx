@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { BookOpen, Check, CircleCheck, Radio, Sprout, Timer } from 'lucide-react'
+import CheckInHistory from '../components/CheckInHistory.jsx'
+import WeeklyReflection from '../components/WeeklyReflection.jsx'
 import SectionCard from '../components/SectionCard.jsx'
-import { dailySummary, reflectionStreak } from '../utils/reflection.js'
+import { dailySummary, reflectionStreak, weeklySummary } from '../utils/reflection.js'
 import { formatDuration } from '../utils/timer.js'
 
 function ReflectionEditor({ date, entry, update }) {
@@ -9,14 +11,16 @@ function ReflectionEditor({ date, entry, update }) {
   const [status, setStatus] = useState('')
   const value = draft ?? entry?.text ?? ''
 
-  function save(event) {
+  async function save(event) {
     event.preventDefault()
     const text = value.trim()
     if (!text) return
-    if (update(data => ({
-      ...data,
-      reflections: [...data.reflections.filter(item => item.date !== date), { date, text, updatedAt: Date.now() }],
-    }))) {
+    if (await update(data => {
+      const existing = data.reflections.find(item => item.date === date)
+      const now = Date.now()
+      const reflection = { id: existing?.id ?? crypto.randomUUID(), date, text, createdAt: existing ? existing.createdAt : now, updatedAt: now }
+      return { ...data, reflections: [...data.reflections.filter(item => item.date !== date), reflection] }
+    })) {
       setDraft(null)
       setStatus('Reflection saved.')
     } else setStatus('The reflection could not be saved.')
@@ -39,34 +43,42 @@ function ReflectionEditor({ date, entry, update }) {
 
 export default function Reflect({ data, update, today }) {
   const [selected, setSelected] = useState(null)
+  const [view, setView] = useState('day')
   const date = selected ?? today
-  const { completed, sessions, focusMs, counts } = dailySummary(data, date)
+  const week = view === 'week' ? weeklySummary(data, date) : null
+  const { completed, sessions, focusMs, counts, observations } = dailySummary(data, date)
   const streak = reflectionStreak(data.reflections, today)
   return (
     <div className="page-stack">
       <div className="page-heading">
         <h1>Reflect</h1>
-        <label className="date-picker"><span className="sr-only">Reflection date</span><input type="date" min="1000-01-01" max={today} value={date}
-          onChange={event => { if (event.target.validity.valid && event.target.value) setSelected(event.target.value) }} /></label>
+        <div className="reflection-controls"><div className="segmented" role="group" aria-label="Reflection view">
+          <button type="button" aria-pressed={view === 'day'} onClick={() => setView('day')}>Day</button>
+          <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>Week</button>
+        </div><label className="date-picker"><span className="sr-only">Reflection date</span><input type="date" min="1000-01-01" max={today} value={date}
+          onChange={event => { if (event.target.validity.valid && event.target.value) setSelected(event.target.value) }} /></label></div>
       </div>
-      <div className="reflection-stats">
-        <div className="stat card"><span><CircleCheck size={17} />Completed</span><strong>{completed.length}</strong></div>
-        <div className="stat card"><span><Timer size={17} />Focus time</span><strong>{formatDuration(focusMs)}</strong><small>{sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}</small></div>
-        <div className="stat card"><span><Sprout size={17} />Reflection streak</span><strong>{streak} {streak === 1 ? 'day' : 'days'}</strong><small>Consecutive days with a reflection</small></div>
-      </div>
-      <div className="reflection-grid">
-        <SectionCard title="Completed activities" icon={CircleCheck}>
-          {completed.length ? <ul className="summary-list">{completed.map(activity =>
-            <li key={activity.id}><Check size={16} />{activity.title}</li>
-          )}</ul> : <p className="section-empty">No completed activities for this day.</p>}
-        </SectionCard>
-        <SectionCard title="Mental check-ins" icon={Radio}>
-          {counts.size ? <ul className="summary-list">{[...counts].map(([tag, count]) =>
-            <li key={tag}><span>{tag}</span><strong>{count}</strong></li>
-          )}</ul> : <p className="section-empty">No check-ins for this day.</p>}
-        </SectionCard>
-      </div>
-      <ReflectionEditor key={date} date={date} entry={data.reflections.find(item => item.date === date)} update={update} />
+      {week ? <WeeklyReflection summary={week} /> : <>
+        <div className="reflection-stats">
+          <div className="stat card"><span><CircleCheck size={17} />Completed</span><strong>{completed.length}</strong></div>
+          <div className="stat card"><span><Timer size={17} />Focus time</span><strong>{formatDuration(focusMs)}</strong><small>{sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}</small></div>
+          <div className="stat card"><span><Sprout size={17} />Reflection streak</span><strong>{streak} {streak === 1 ? 'day' : 'days'}</strong><small>Consecutive days with a reflection</small></div>
+        </div>
+        <div className="reflection-grid">
+          <SectionCard title="Completed activities" icon={CircleCheck}>
+            {completed.length ? <ul className="summary-list">{completed.map(activity =>
+              <li key={activity.id}><Check size={16} />{activity.title}</li>
+            )}</ul> : <p className="section-empty">No completed activities for this day.</p>}
+          </SectionCard>
+          <SectionCard title="Mental check-ins" icon={Radio}>
+            {counts.size ? <ul className="summary-list">{[...counts].map(([tag, count]) =>
+              <li key={tag}><span>{tag}</span><strong>{count}</strong></li>
+            )}</ul> : <p className="section-empty">No check-ins for this day.</p>}
+          </SectionCard>
+        </div>
+        <ReflectionEditor key={date} date={date} entry={data.reflections.find(item => item.date === date)} update={update} />
+      </>}
+      <CheckInHistory entries={week?.observations ?? observations} data={data} update={update} />
     </div>
   )
 }

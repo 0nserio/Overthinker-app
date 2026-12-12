@@ -1,0 +1,195 @@
+import 'fake-indexeddb/auto'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import Dexie from 'dexie'
+import { exportCsv, makeBackup, parseBackup } from '../src/data/backup.js'
+import { WORKSPACE_SCHEMA_V1, WorkspaceDatabase } from '../src/data/database.js'
+import { emptyWorkspace, STORAGE_KEY } from '../src/data/workspaceModel.js'
+import { WorkspaceRepository } from '../src/services/workspace.js'
+import { newActivity } from '../src/utils/activities.js'
+import { weeklySummary } from '../src/utils/reflection.js'
+import { finishTimer, MINUTE, startTimer, toggleTimerPause } from '../src/utils/timer.js'
+
+function fixture(t, raw = null) {
+  const db = new WorkspaceDatabase(`test-${crypto.randomUUID()}`)
+  t.after(() => db.delete())
+  let oldData = raw
+  const storage = {
+    getItem: key => { assert.equal(key, STORAGE_KEY); return oldData },
+    removeItem: key => { assert.equal(key, STORAGE_KEY); oldData = null },
+  }
+  return { repository: new WorkspaceRepository(db, () => storage), db, storage }
+}
+
+const date = '2026-12-12'
+const timestamp = new Date(2026, 11, 12, 10).getTime()
+
+test('upgrades an existing Dexie v1 database to add thoughts without clearing settings', async t => {
+  const name = `test-v1-${crypto.randomUUID()}`
+  const old = new WorkspaceDatabase(name)
+  const first = new Dexie(name)
+  first.version(1).stores(WORKSPACE_SCHEMA_V1)
+  t.after(async () => {
+    first.close()
+    await old.delete()
+  })
+  await first.table('settings').put({ key: 'workspace', ...{
+    preferences: { ...emptyWorkspace().preferences, name: 'Still here' },
+    timer: null, timerMode: 'focus',
+  } })
+  first.close()
+  const upgraded = new WorkspaceRepository(old, () => null)
+  assert.equal((await upgraded.load()).preferences.name, 'Still here')
+  assert.deepEqual((await upgraded.load()).thoughts, [])
+})
+
+test('migrates the whole V1 snapshot with links and active timer, once across tabs', async t => {
+  const snapshot = emptyWorkspace()
+  const activity = { ...newActivity(date, 'Legacy activity'), id: 'old-activity' }
+  snapshot.activities = [activity]
+  snapshot.preferences.name = 'Amani'
+  snapshot.preferences.focusActivityId = activity.id
+  snapshot.customTags = ['Restless']
+  snapshot.observations = [{ id: 'obs', tag: 'Restless', timestamp, activityId: activity.id, sessionId: 'old-timer' }]
+  snapshot.notes = [{ id: 'note', body: 'Legacy note', title: '', activityId: activity.id, sessionId: 'old-timer', createdAt: timestamp, updatedAt: timestamp }]
+  snapshot.sessions = [{ id: 'finished', mode: 'focus', activityId: activity.id, startedAt: timestamp - MINUTE, endedAt: timestamp, elapsedMs: MINUTE, status: 'completed' }]
+  snapshot.reflections = [{ date, text: 'A journal entry.', updatedAt: timestamp }]
+  const legacy = startTimer(snapshot, timestamp, 'old-timer')
+  const { repository, db, storage } = fixture(t, JSON.stringify(legacy))
+  const parallel = new WorkspaceRepository(db, () => storage)
+  await Promise.all([repository.initialize(), parallel.initialize()])
+  assert.equal(storage.getItem(STORAGE_KEY), null)
+  const result = await repository.load()
+  assert.equal(result.preferences.name, 'Amani')
+  assert.equal(result.activities.length, 1)
+  assert.equal(result.activities[0].createdAt, null)
+  assert.equal(result.observations[0].activityId, result.activities[0].id)
+  assert.equal(result.observations[0].sessionId, result.timer.id)
+  assert.equal(result.notes[0].sessionId, result.timer.id)
+  assert.equal(result.sessions[0].activityId, result.activities[0].id)
+  assert.deepEqual(result.customTags, ['Restless'])
+  assert.equal(result.reflections[0].text, 'A journal entry.')
+})
+
+test('preserves unreadable legacy data and does not seed records from it', async t => {
+  const { repository, storage } = fixture(t, '{invalid')
+  assert.match(await repository.initialize(), /could not be migrated/)
+  assert.equal(storage.getItem(STORAGE_KEY), '{invalid')
+  assert.deepEqual((await repository.load()).activities, [])
+})
+
+test('serializes concurrent writes and records session transitions in the same transaction', async t => {
+  const { repository, db } = fixture(t)
+  const other = new WorkspaceRepository(db, () => null)
+  const id = crypto.randomUUID()
+  await Promise.all([
+    repository.update(data => ({ ...data, activities: [newActivity(date, 'Planner')] })),
+    other.update(data => ({ ...data, customTags: ['Restless'] })),
+  ])
+  await repository.update(data => startTimer(data, timestamp, id))
+  await repository.update(data => toggleTimerPause(data, id, timestamp + 3000))
+  await repository.update(data => toggleTimerPause(data, id, timestamp + 5000))
+  await Promise.all([
+    repository.update(data => finishTimer(data, id, timestamp + 200 * MINUTE)),
+    other.update(data => finishTimer(data, id, timestamp + 200 * MINUTE)),
+  ])
+  const saved = await repository.load()
+  assert.equal(saved.activities.length, 1)
+  assert.deepEqual(saved.customTags, ['Restless'])
+  assert.equal(saved.sessions.length, 1)
+  assert.deepEqual(saved.sessionEvents.sort((a, b) => a.timestamp - b.timestamp).map(event => event.type), ['started', 'paused', 'resumed', 'completed'])
+  await assert.rejects(repository.update(data => ({
+    ...data,
+    activities: [...data.activities, { ...newActivity(date, '') }],
+    customTags: ['Should roll back'],
+  })), /invalid records/)
+  assert.deepEqual((await repository.load()).customTags, ['Restless'])
+})
+
+test('backup is complete, repeatedly merging is idempotent, and replace restores settings', async t => {
+  const { repository } = fixture(t)
+  const another = fixture(t).repository
+  const thought = {
+    id: crypto.randomUUID(), body: 'A thought', status: 'park', createdAt: timestamp, updatedAt: timestamp,
+    activityId: null, sessionId: null, noteId: null,
+  }
+  await repository.update(data => ({
+    ...data, thoughts: [thought], activities: [newActivity(date, '=2+2')], customTags: ['Curious-ish'],
+    preferences: { ...data.preferences, name: 'Amani' },
+  }))
+  await repository.update(data => startTimer(data, timestamp))
+  const original = await repository.load()
+  const backup = makeBackup(original)
+  const text = JSON.stringify(backup)
+  assert.equal(await another.restore(text), 4)
+  assert.equal(await another.restore(text), 0)
+  assert.deepEqual((await another.load()).thoughts, [thought])
+  assert.equal((await another.load()).timer.id, original.timer.id)
+  assert.equal((await another.load()).sessionEvents.length, 1)
+  await another.update(data => ({ ...data, preferences: { ...data.preferences, name: 'Other' } }))
+  await another.restore(text)
+  assert.equal((await another.load()).preferences.name, 'Other')
+  await another.restore(text, true)
+  assert.equal((await another.load()).preferences.name, 'Amani')
+  backup.workspace.activities.push(backup.workspace.activities[0])
+  await assert.rejects(another.restore(JSON.stringify(backup), true), /duplicate/)
+  assert.equal((await another.load()).activities.length, 1)
+  assert.match(exportCsv(original, 'activities'), /"'=2\+2"/)
+  await another.erase()
+  const erased = await another.load()
+  assert.equal(erased.activities.length, 0)
+  assert.equal(erased.preferences.name, '')
+  assert.equal(erased.timer, null)
+})
+
+test('validation rejects unusable formats and ignores extra imported fields', () => {
+  assert.throws(() => parseBackup('{"version":99}'), /unsupported/)
+  const backup = makeBackup(emptyWorkspace())
+  backup.workspace.activities.push({ ...newActivity(date, 'Valid'), extra: 'discarded' })
+  assert.equal(parseBackup(JSON.stringify(backup)).activities[0].extra, undefined)
+  backup.workspace.activities[0].start = 'garbage'
+  assert.throws(() => parseBackup(JSON.stringify(backup)), /activities/)
+})
+
+test('weekly summary counts evidence and only offers a pattern with enough days', () => {
+  const data = emptyWorkspace()
+  data.activities = [{ ...newActivity(date, 'Plan'), category: 'Work', completedAt: timestamp }]
+  data.observations = [7, 8, 8, 12, 12].map((day, index) => ({
+    tag: index === 1 ? 'Calm' : 'Focused',
+    timestamp: new Date(2026, 11, day, index < 4 ? 9 : 21).getTime(),
+    activityId: index === 0 ? data.activities[0].id : null,
+    sessionId: null,
+  }))
+  data.sessions = [
+    { mode: 'focus', endedAt: timestamp, elapsedMs: 30 * MINUTE },
+    { mode: 'break', endedAt: timestamp, elapsedMs: 5 * MINUTE },
+  ]
+  const week = weeklySummary(data, date)
+  assert.equal(week.monday, '2026-12-07')
+  assert.equal(week.sunday, '2026-12-13')
+  assert.equal(week.focusMs, 30 * MINUTE)
+  assert.equal(week.categories.get('Work'), 1)
+  assert.equal(week.checkIns.get('Focused'), 4)
+  assert.equal(week.linkedActivities, 1)
+  assert.deepEqual(week.pattern, { block: 'Morning', count: 4 })
+  assert.equal(weeklySummary({ ...data, observations: data.observations.slice(0, 2) }, date).pattern, null)
+})
+
+test('publishes an initial snapshot and observes subsequent repository writes', { timeout: 3000 }, async t => {
+  const { repository, db } = fixture(t)
+  await repository.initialize()
+  const initial = Promise.withResolvers()
+  const changed = Promise.withResolvers()
+  const unsubscribe = repository.subscribe(data => {
+    if (data.activities.length) changed.resolve(data.activities[0].title)
+    else initial.resolve()
+  }, error => {
+    initial.reject(error)
+    changed.reject(error)
+  })
+  t.after(unsubscribe)
+  await initial.promise
+  const writer = new WorkspaceRepository(db, () => null)
+  await writer.update(data => ({ ...data, activities: [newActivity(date, 'Updated snapshot')] }))
+  assert.equal(await changed.promise, 'Updated snapshot')
+})

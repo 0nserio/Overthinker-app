@@ -11,7 +11,7 @@ function TimerSettings({ preferences, activities, onSave, onClose }) {
   const [activityId, setActivityId] = useState(preferences.focusActivityId ?? '')
   const [error, setError] = useState('')
 
-  function save(event) {
+  async function save(event) {
     event.preventDefault()
     const focusMinutes = Number(focus)
     const breakMinutes = Number(breakTime)
@@ -23,7 +23,7 @@ function TimerSettings({ preferences, activities, onSave, onClose }) {
       setError('Set break time between 0 and 180 minutes.')
       return
     }
-    if (onSave({ focusMinutes, breakMinutes, focusActivityId: activityId || null })) onClose()
+    if (await onSave({ focusMinutes, breakMinutes, focusActivityId: activityId || null })) onClose()
     else setError('Timer settings could not be saved.')
   }
 

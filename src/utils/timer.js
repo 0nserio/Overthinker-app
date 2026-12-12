@@ -18,6 +18,7 @@ export function startTimer(workspace, now = Date.now(), id = crypto.randomUUID()
       mode: timerMode,
       activityId: timerMode === 'focus' ? preferences.focusActivityId : null,
       startedAt: now,
+      changedAt: now,
       endsAt: now + durationMs,
       remainingMs: durationMs,
       durationMs,
@@ -36,7 +37,7 @@ export function finishTimer(workspace, timerId, now, outcome = 'completed') {
     mode: timer.mode,
     activityId: timer.activityId,
     startedAt: timer.startedAt,
-    endedAt: completed ? (timer.endsAt ?? now) : now,
+    endedAt: Math.max(timer.startedAt, completed ? (timer.endsAt ?? now) : now),
     elapsedMs: Math.min(timer.durationMs, timer.durationMs - remaining),
     status: completed ? 'completed' : outcome,
   }
@@ -60,6 +61,7 @@ export function toggleTimerPause(workspace, timerId, now) {
     timer: {
       ...timer,
       remainingMs,
+      changedAt: now,
       endsAt: timer.endsAt === null ? now + remainingMs : null,
     },
   }

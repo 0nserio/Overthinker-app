@@ -53,8 +53,11 @@ export function activityTime(activity) {
 }
 
 export function newActivity(date, title = '') {
+  const now = Date.now()
   return {
     id: crypto.randomUUID(),
+    createdAt: now,
+    updatedAt: now,
     title,
     date,
     start: '',

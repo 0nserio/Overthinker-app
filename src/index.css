@@ -533,3 +533,32 @@
     .calendar-toolbar { padding-inline: 8px; }
   }
 }
+
+@layer components {
+  .data-actions, .reflection-controls, .check-in-feedback {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .csv-actions { align-items: end; }
+  .thought-capture-actions { flex-wrap: wrap; }
+  .thought-capture-actions .data-actions { margin-left: auto; }
+  .thought-capture-actions .text-link:disabled { opacity: .55; }
+  .restore-options label { display: flex; align-items: center; gap: 8px; font-weight: 450; }
+  .restore-options input[type='radio'] { width: auto; min-height: 0; accent-color: var(--accent); }
+  .check-in-feedback { justify-content: space-between; }
+  .check-in-feedback .text-link { margin-top: 8px; }
+  .check-in-record { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .check-in-record strong { margin-left: 0; }
+  .check-in-record small, .thought-meta { color: var(--muted); font-size: 12px; }
+  .week-summary-heading h2 { font-weight: 650; font-size: 16px; }
+  .thought-list { display: grid; gap: 12px; }
+  .thought-card { display: grid; gap: 10px; }
+  .thought-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 620px) {
+    .reflection-controls .date-picker { min-width: 128px; }
+    .reflection-controls .segmented button { min-width: 40px; }
+    .page-heading:has(.reflection-controls) { align-items: flex-start; flex-direction: column; gap: 10px; }
+  }
+}

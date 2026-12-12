@@ -21,15 +21,19 @@ function DailyProgress({ completed, count }) {
 
 export default function Today({ data, update, updatePreferences, day, hour, onNewActivity, onQuickActivity, onEditActivity, onToggleActivity }) {
   const [title, setTitle] = useState('')
+  const [saving, setSaving] = useState(false)
   const activities = activitiesOn(data.activities, day)
   const completed = activities.filter(activity => activity.completedAt !== null).length
   const observations = dailySummary(data, day).observations
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const name = data.preferences.name
 
-  function add(event) {
+  async function add(event) {
     event.preventDefault()
-    if (title.trim() && onQuickActivity(day, title.trim())) setTitle('')
+    if (!title.trim() || saving) return
+    setSaving(true)
+    if (await onQuickActivity(day, title.trim())) setTitle('')
+    setSaving(false)
   }
 
   return (
@@ -57,8 +61,8 @@ export default function Today({ data, update, updatePreferences, day, hour, onNe
             )}
             <form className="quick-intention" onSubmit={add}>
               <Plus size={17} aria-hidden="true" />
-              <input aria-label="Add an intention" placeholder="Add an intention…" maxLength={120} value={title} onChange={event => setTitle(event.target.value)} />
-              <button className="icon-button" type="submit" aria-label="Save intention" disabled={!title.trim()}><ArrowRight size={17} /></button>
+              <input aria-label="Add an intention" placeholder="Add an intention…" maxLength={120} value={title} disabled={saving} onChange={event => setTitle(event.target.value)} />
+              <button className="icon-button" type="submit" aria-label="Save intention" disabled={!title.trim() || saving}><ArrowRight size={17} /></button>
             </form>
           </SectionCard>
           <ThoughtCapture update={update} />
