@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+@property --timer-progress {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
 @layer base {
   :root {
     color-scheme: light;
@@ -24,6 +30,11 @@
     --warning-text: #714b18;
     --danger: #9f3532;
     --shadow: 0 1px 2px rgb(28 25 23 / 0.025);
+    --motion-quick: 120ms;
+    --motion-feedback: 160ms;
+    --motion-panel: 200ms;
+    --motion-drawer: 220ms;
+    --motion-ease: cubic-bezier(.2, .8, .2, 1);
   }
 
   :root[data-theme='dark'] {
@@ -163,13 +174,24 @@
   .page-date { display: flex; align-items: center; gap: 7px; margin-bottom: 13px; color: var(--muted); font-weight: 525; }
   .page-subtitle { margin-top: 10px; color: var(--muted); font-size: 16px; }
   .daily-progress { width: min(210px, 28%); flex-shrink: 0; padding-bottom: 7px; }
-  .daily-progress > div { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+  .daily-progress .progress-caption { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
   .daily-progress svg { color: var(--accent-ink); }
   .daily-progress strong { margin-left: auto; color: var(--text); font-weight: 620; font-variant-numeric: tabular-nums; }
-  progress { display: block; width: 100%; height: 5px; margin-top: 9px; border: 0; border-radius: 12px; background: var(--border); color: var(--accent); }
-  progress::-webkit-progress-bar { border-radius: 12px; background: var(--border); }
-  progress::-webkit-progress-value { border-radius: 12px; background: var(--accent); }
-  progress::-moz-progress-bar { border-radius: 12px; background: var(--accent); }
+  .progress-track {
+    height: 5px;
+    margin-top: 9px;
+    border-radius: 12px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .progress-track span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transform: scaleX(var(--progress-scale, 0));
+    transform-origin: left;
+  }
 
   .today-grid { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); align-items: start; gap: 19px; }
   .page-stack { display: flex; min-width: 0; flex-direction: column; gap: 19px; }
@@ -561,4 +583,97 @@
     .reflection-controls .segmented button { min-width: 40px; }
     .page-heading:has(.reflection-controls) { align-items: flex-start; flex-direction: column; gap: 10px; }
   }
+}
+
+@layer components {
+  .library-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 282px), 1fr)); gap: 16px; }
+  .library-resource { display: flex; flex-direction: column; gap: 7px; }
+  .library-resource h2 { color: var(--accent-ink); font-size: 12px; font-weight: 620; }
+  .library-resource h3 { font-size: 17px; font-weight: 650; letter-spacing: -.025em; }
+  .library-meta { color: var(--muted); font-size: 12px; }
+  .thought-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .thought-toolbar .check-in-status { margin: 0; }
+  .library-resource .text-link { align-self: flex-start; margin-top: auto; padding-top: 5px; }
+
+  .motion-workspace { animation: workspace-enter var(--motion-panel) var(--motion-ease) both; }
+  .motion-feedback, .activity-row, .thought-card { animation: feedback-enter var(--motion-feedback) var(--motion-ease) both; }
+
+  .nav-link, .button, .icon-button, .segmented button, .mental-tag {
+    transition: background-color var(--motion-quick) var(--motion-ease),
+      border-color var(--motion-quick) var(--motion-ease), color var(--motion-quick) var(--motion-ease);
+  }
+  .check-control span {
+    transition: background-color var(--motion-quick) var(--motion-ease),
+      border-color var(--motion-quick) var(--motion-ease), color var(--motion-feedback) var(--motion-ease);
+  }
+  .activity-title { transition: color var(--motion-feedback) var(--motion-ease); }
+  .progress-track span { transition: transform var(--motion-panel) var(--motion-ease); }
+  .timer-dial { transition: --timer-progress var(--motion-panel) linear; }
+
+  .modal {
+    --dialog-duration: var(--motion-panel);
+    --dialog-offset: translateY(6px);
+    opacity: 0;
+    transform: var(--dialog-offset);
+    transition: opacity var(--dialog-duration) var(--motion-ease), transform var(--dialog-duration) var(--motion-ease);
+  }
+  .modal[open]:not([data-closing]) { opacity: 1; transform: none; }
+  .modal::backdrop {
+    background-color: transparent;
+    transition: background-color var(--dialog-duration) var(--motion-ease);
+  }
+  .modal[open]:not([data-closing])::backdrop { background-color: rgb(24 22 20 / .48); }
+  .modal[data-closing] { pointer-events: none; }
+  .navigation-drawer {
+    --dialog-duration: var(--motion-drawer);
+    --dialog-offset: translateX(-100%);
+  }
+  @starting-style {
+    .modal[open]:not([data-closing]) { opacity: 0; transform: var(--dialog-offset); }
+    .modal[open]:not([data-closing])::backdrop { background-color: transparent; }
+  }
+
+  @supports selector(select::picker(select)) {
+    select, select::picker(select) { appearance: base-select; }
+    select::picker(select) {
+      max-block-size: min(330px, 60dvh);
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow);
+      opacity: 0;
+      transform: translateY(-3px);
+      transition: opacity var(--motion-feedback) var(--motion-ease),
+        transform var(--motion-feedback) var(--motion-ease),
+        display var(--motion-feedback) allow-discrete, overlay var(--motion-feedback) allow-discrete;
+    }
+    select:open::picker(select) { opacity: 1; transform: none; }
+    select option { padding: 6px 8px; border-radius: 4px; }
+    select option:is(:hover, :focus-visible) { background: var(--accent-soft); }
+    @starting-style {
+      select:open::picker(select) { opacity: 0; transform: translateY(-3px); }
+    }
+  }
+}
+
+@keyframes workspace-enter {
+  from { opacity: .75; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes feedback-enter {
+  from { opacity: .65; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-quick: 0ms;
+    --motion-feedback: 0ms;
+    --motion-panel: 0ms;
+    --motion-drawer: 0ms;
+  }
+  .motion-workspace, .motion-feedback, .activity-row, .thought-card { animation: none; }
 }

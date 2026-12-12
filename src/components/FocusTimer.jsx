@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Coffee, Pause, Play, RotateCcw, Settings2, Square, Timer } from 'lucide-react'
 import { useClock } from '../hooks/useClock.js'
 import { FOCUS_PRESETS, MINUTE, finishTimer, formatCountdown, remainingTime, startTimer, toggleTimerPause } from '../utils/timer.js'
-import Modal from './Modal.jsx'
+import Modal, { dismissModal } from './Modal.jsx'
 import SectionCard from './SectionCard.jsx'
 
 function TimerSettings({ preferences, activities, onSave, onClose }) {
@@ -51,7 +51,7 @@ function TimerSettings({ preferences, activities, onSave, onClose }) {
         <p className="muted text-sm">Set the break to 0 to turn it off.</p>
         {error && <p className="form-message" role="alert">{error}</p>}
         <div className="modal-actions">
-          <button className="button" type="button" onClick={onClose}>Cancel</button>
+          <button className="button" type="button" onClick={dismissModal}>Cancel</button>
           <button className="button button-primary" type="submit">Save settings</button>
         </div>
       </form>
@@ -70,6 +70,7 @@ export default function FocusTimer({ data, update, updatePreferences }) {
   const progress = duration ? Math.max(0, 1 - remaining / duration) : 0
   const activityId = timer ? timer.activityId : preferences.focusActivityId
   const activity = mode === 'focus' && activities.find(item => item.id === activityId)
+  const phase = running ? (mode === 'focus' ? 'Focusing' : 'On a break') : timer ? 'Paused' : 'Ready when you are'
   const label = running ? 'Pause' : timer ? 'Resume' : mode === 'focus' ? 'Start focus' : 'Start break'
 
   function selectMode(timerMode) {
@@ -103,7 +104,7 @@ export default function FocusTimer({ data, update, updatePreferences }) {
         <div className="timer-dial" style={{ '--timer-progress': `${progress * 100}%` }}>
           <div className="timer-face" role="timer" aria-label="Time remaining">
             <strong>{formatCountdown(remaining)}</strong>
-            <span>{running ? (mode === 'focus' ? 'Focusing' : 'On a break') : timer ? 'Paused' : 'Ready when you are'}</span>
+            <span className="motion-feedback" key={phase}>{phase}</span>
           </div>
         </div>
         {activity && <p className="timer-association" title={activity.title}>{activity.title}</p>}

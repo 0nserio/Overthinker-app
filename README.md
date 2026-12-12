@@ -30,6 +30,7 @@ Development keeps the service worker disabled. For installation and offline test
 - **Mental check-ins** record a tag, time, and available activity or session context. Undo the latest entry from Today. In Reflect, edit the tag, time, or links and undo the most recent edit.
 - **Notes and Thinking Space** accept quick capture. **Save as note** goes straight to Notes. **Save thought** adds it to Thinking Space. **Do** opens an activity draft, **Explore** opens a note draft, **Park** saves it for later, and **Let go** archives it. Archived thoughts can be brought back from **All thoughts**.
 - **Reflect** keeps daily completion, focus totals, and written reflection. **Week** shows recorded check-in counts, time-of-day buckets, focus duration, and activities by category. The selected week runs Monday through Sunday. The optional pattern describes when you recorded check-ins and appears only after five check-ins across at least three days with a single most-recorded time block.
+- **Library** opens from Reflect. It gives you six curated readings across thought patterns, focus, stress, sleep, curiosity, and journaling. The catalogue and short descriptions work offline. Original articles open in a separate tab when you follow a source link.
 - **Workspace data** in Settings offers JSON backup and restore, CSV exports for activities, sessions, and check-ins, and confirmed deletion.
 
 ## Architecture
@@ -43,10 +44,18 @@ CountPesa separates its versioned Dexie schema from repositories that normalise 
 | `src/services/workspace.js` | Transactional snapshot reads and writes, ID-based row changes, session event logging, and Dexie live queries across tabs. |
 | `src/data/backup.js` | Validated JSON format, restore deduplication, and CSV encoding. |
 | `src/hooks/useWorkspace.js` | React subscription to the repository and write error handling. |
+| `src/data/library.js` | Bundled educational catalogue, original sources, and publisher-supplied dates. |
+| `src/index.css` | Shared motion tokens and reduced-motion rules. |
 | `src/utils/reflection.js` | Local daily and weekly summaries from recorded activity and timestamps. |
 | `src/service-worker.js`, `vite.config.js` | Build-specific static precache of HTML, scripts, styles, Inter fonts, and app icons. |
 
 Activities, sessions, session events, check-ins, tags, notes, reflections, thoughts, and settings use separate stores. Record links use stable UUIDs. Settings, the current timer, and its mode use a keyed singleton. Writes and session events commit together in IndexedDB. The app reads snapshots to preserve the existing UI and calculates summaries in memory. There is no required account, backend, analytics SDK, or Firebase access.
+
+### Motion and Library
+
+Short CSS transitions use shared 120–220 ms durations. Motion responds to workspace changes, controls, and feedback. Scrolling remains native and countdown digits keep their normal rhythm. The system’s reduced-motion setting removes the decorative transitions. Dialogs retain native focus handling during dismissal. Select menus animate in browsers that support CSS-styled pickers and use the platform picker elsewhere.
+
+The Library ships in the app bundle and needs no new database stores or remote services. Browse from **Reflect → Library**. The catalogue includes NHS Every Mind Matters, Stanford’s Center for Teaching and Learning, WHO, MedlinePlus, UC Davis, and the University of Rochester Medical Center. Overthinker requests no publisher content while you browse the catalogue. A source link opens the publisher directly in a separate tab.
 
 ### Migration and restore
 
@@ -60,6 +69,6 @@ An offline-capable shell is installed after the first successful online visit. T
 
 ## Verification
 
-`npm test` covers schema upgrades, one-time legacy migration and link preservation, corrupt legacy data, transaction rollback, cross-instance updates, timer events, weekly summaries, duplicate-safe restores, deletion, and existing planner and timer rules.
+`npm test` covers schema upgrades, one-time legacy migration and link preservation, corrupt legacy data, transaction rollback, cross-instance updates, timer events, weekly summaries, duplicate-safe restores, deletion, existing planner and timer rules, and the Library’s six-topic catalogue and source metadata.
 
-For browser verification, run both Vite development and production preview. Check migration with a seeded V1 snapshot in an isolated profile, then exercise planning, timer and check-in links, thought workflows, weekly reflection, JSON download and merge/replace, CSV, and confirmed deletion. In production preview, wait for the service worker to control the page and repeat after switching the browser offline. Simulate a new shell release and verify that the saved workspace is still present. Use an isolated browser profile so these checks do not affect personal data.
+For browser verification, run both Vite development and production preview. Check migration with a seeded V1 snapshot in an isolated profile, then exercise planning, timer and check-in links, thought workflows, weekly reflection, JSON download and merge/replace, CSV, and confirmed deletion. In production preview, wait for the service worker to control the page and repeat after switching the browser offline. Open the Library while offline, verify keyboard entry and dismissal for dialogs, and repeat with reduced motion enabled. Load the previous build on the same test origin before switching to the current build. Confirm that the new service worker activates and that retained records and the active timer still work. Use an isolated browser profile so these checks do not affect personal data.

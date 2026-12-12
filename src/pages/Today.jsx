@@ -13,8 +13,11 @@ function DailyProgress({ completed, count }) {
   const percentage = count ? (completed / count) * 100 : 0
   return (
     <div className="daily-progress">
-      <div><CircleCheck size={16} /><span>Daily progress</span><strong>{completed}/{count}</strong></div>
-      <progress max="100" value={percentage} aria-label="Daily progress" />
+      <div className="progress-caption"><CircleCheck size={16} /><span>Daily progress</span><strong>{completed}/{count}</strong></div>
+      <progress className="sr-only" max="100" value={percentage} aria-label="Daily progress" />
+      <div className="progress-track" aria-hidden="true">
+        <span style={{ '--progress-scale': percentage / 100 }} />
+      </div>
     </div>
   )
 }

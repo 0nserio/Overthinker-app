@@ -3,7 +3,7 @@ import { FileText, Link2, Plus, Search, Trash2 } from 'lucide-react'
 import Markdown from '../components/Markdown.jsx'
 import ThinkingSpace from '../components/ThinkingSpace.jsx'
 import { thoughtTitle } from '../utils/thoughts.js'
-import Modal from '../components/Modal.jsx'
+import Modal, { dismissModal } from '../components/Modal.jsx'
 import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
 
 function sessionLabel(session) {
@@ -99,7 +99,7 @@ function NoteEditor({ note, exists, thought, activities, sessions, update, onClo
         {message && <p className="form-message" role="alert">{message}</p>}
         <div className="modal-actions">
           {exists && <button className="button button-danger mr-auto" type="button" onClick={remove}><Trash2 size={15} />{confirmDelete ? 'Confirm delete' : 'Delete'}</button>}
-          <button className="button" type="button" onClick={onClose}>Cancel</button>
+          <button className="button" type="button" onClick={dismissModal}>Cancel</button>
           <button className="button button-primary" type="submit" disabled={pending}>Save note</button>
         </div>
       </form>

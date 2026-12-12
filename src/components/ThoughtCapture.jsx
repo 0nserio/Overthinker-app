@@ -45,7 +45,7 @@ export default function ThoughtCapture({ update }) {
           onChange={event => { setText(event.target.value); setStatus('') }}
         />
         <div className="capture-actions thought-capture-actions">
-          <span role="status">{status}</span>
+          <span role="status">{status && <span key={status} className="motion-feedback">{status}</span>}</span>
           <div className="data-actions">
             <button className="text-link" type="button" onClick={() => save(true)} disabled={!text.trim() || pending}>Save as note</button>
             <button className="button" type="submit" disabled={!text.trim() || pending}>Save thought</button>

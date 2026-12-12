@@ -30,13 +30,17 @@ export default function ThinkingSpace({ data, update, onPlan, onExplore, onOpenA
   }
 
   return (
-    <div className="page-stack">
+    <div className="page-stack motion-workspace">
       <a href="#notes" className="text-link self-start"><ArrowLeft size={15} />Notes</a>
       <div className="page-heading"><h1>Thinking Space</h1></div>
-      <div role="group" aria-label="Thoughts filter" className="segmented self-start">
-        {filters.map(([id, label]) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
+      <div className="thought-toolbar">
+        <div role="group" aria-label="Thoughts filter" className="segmented">
+          {filters.map(([id, label]) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
+        </div>
+        <p className="check-in-status" role="status">
+          {status && <span className="motion-feedback" key={status}>{status}</span>}
+        </p>
       </div>
-      {status && <p className="check-in-status" role="status">{status}</p>}
       {!thoughts.length && <SectionCard icon={BookOpen} title={filter === 'park' ? 'No parked thoughts' : 'No thoughts here'}>
         <p className="card-description"><a className="text-link" href="#today">Capture a thought from Today</a></p>
       </SectionCard>}

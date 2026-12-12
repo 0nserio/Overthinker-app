@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BookOpen, Check, CircleCheck, Radio, Sprout, Timer } from 'lucide-react'
+import { BookOpen, Check, CircleCheck, LibraryBig, Radio, Sprout, Timer } from 'lucide-react'
 import CheckInHistory from '../components/CheckInHistory.jsx'
 import WeeklyReflection from '../components/WeeklyReflection.jsx'
 import SectionCard from '../components/SectionCard.jsx'
@@ -52,11 +52,15 @@ export default function Reflect({ data, update, today }) {
     <div className="page-stack">
       <div className="page-heading">
         <h1>Reflect</h1>
-        <div className="reflection-controls"><div className="segmented" role="group" aria-label="Reflection view">
-          <button type="button" aria-pressed={view === 'day'} onClick={() => setView('day')}>Day</button>
-          <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>Week</button>
-        </div><label className="date-picker"><span className="sr-only">Reflection date</span><input type="date" min="1000-01-01" max={today} value={date}
-          onChange={event => { if (event.target.validity.valid && event.target.value) setSelected(event.target.value) }} /></label></div>
+        <div className="reflection-controls">
+          <div className="segmented" role="group" aria-label="Reflection view">
+            <button type="button" aria-pressed={view === 'day'} onClick={() => setView('day')}>Day</button>
+            <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>Week</button>
+          </div>
+          <label className="date-picker"><span className="sr-only">Reflection date</span><input type="date" min="1000-01-01" max={today} value={date}
+            onChange={event => { if (event.target.validity.valid && event.target.value) setSelected(event.target.value) }} /></label>
+          <a className="button" href="#reflect/library"><LibraryBig size={16} aria-hidden="true" />Library</a>
+        </div>
       </div>
       {week ? <WeeklyReflection summary={week} /> : <>
         <div className="reflection-stats">

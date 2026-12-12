@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Pencil, Radio } from 'lucide-react'
 import { MENTAL_STATES } from '../data/workspaceModel.js'
 import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
-import Modal from './Modal.jsx'
+import Modal, { dismissModal } from './Modal.jsx'
 import SectionCard from './SectionCard.jsx'
 
 function dateTimeInput(timestamp) {
@@ -69,7 +69,7 @@ function CheckInEditor({ entry, data, update, onSaved, onClose }) {
         </div>
         {error && <p role="alert" className="form-message">{error}</p>}
         <div className="modal-actions">
-          <button className="button" type="button" onClick={onClose}>Cancel</button>
+          <button className="button" type="button" onClick={dismissModal}>Cancel</button>
           <button className="button button-primary" type="submit" disabled={pending}>Save check-in</button>
         </div>
       </form>
@@ -123,7 +123,7 @@ export default function CheckInHistory({ entries, data, update }) {
         })}
       </ul>}
       <div className="check-in-feedback">
-        <p role="status" className="check-in-status">{status}</p>
+        <p role="status" className="check-in-status">{status && <span className="motion-feedback" key={status}>{status}</span>}</p>
         {lastEdit && <button className="text-link" type="button" disabled={undoing} onClick={undo}>Undo edit</button>}
       </div>
       {editing && <CheckInEditor entry={editing} data={data} update={update} onClose={() => setEditing(null)}

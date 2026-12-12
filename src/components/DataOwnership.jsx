@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Database, Download, Trash2, Upload } from 'lucide-react'
 import { exportCsv, makeBackup, MAX_BACKUP_SIZE, parseBackup } from '../data/backup.js'
 import { dateKey } from '../utils/dates.js'
-import Modal from './Modal.jsx'
+import Modal, { dismissModal } from './Modal.jsx'
 import SectionCard from './SectionCard.jsx'
 
 function download(name, content, type) {
@@ -118,7 +118,7 @@ export default function DataOwnership({ service, onErase }) {
         {status && <p className="check-in-status" role="status">{status}</p>}
         {error && !restore && !confirmDelete && <p className="form-message" role="alert">{error}</p>}
       </div>
-      {restore && <Modal title="Restore workspace backup" onClose={() => { if (!busy) setRestore(null) }}>
+      {restore && <Modal title="Restore workspace backup" canClose={!busy} onClose={() => setRestore(null)}>
         <form className="form-stack" onSubmit={restoreFile}>
           <p className="card-description break-all">{restore.name}</p>
           <fieldset className="restore-options">
@@ -129,18 +129,18 @@ export default function DataOwnership({ service, onErase }) {
           {replace && <p className="notice">Records and settings currently on this device will be replaced.</p>}
           {error && <p className="form-message" role="alert">{error}</p>}
           <div className="modal-actions">
-            <button className="button" type="button" onClick={() => setRestore(null)} disabled={busy}>Cancel</button>
+            <button className="button" type="button" onClick={dismissModal} disabled={busy}>Cancel</button>
             <button className={`button ${replace ? 'button-danger' : 'button-primary'}`} type="submit" disabled={busy}>{replace ? 'Replace workspace' : 'Merge backup'}</button>
           </div>
         </form>
       </Modal>}
-      {confirmDelete && <Modal title="Delete all workspace data" onClose={() => { if (!busy) { setConfirmDelete(false); setConfirmation('') } }}>
+      {confirmDelete && <Modal title="Delete all workspace data" canClose={!busy} onClose={() => { setConfirmDelete(false); setConfirmation('') }}>
         <form className="form-stack" onSubmit={erase}>
           <p className="card-description">This permanently removes your activities, focus history, check-ins, notes, thoughts, reflections, and settings from this browser.</p>
           <label>Type DELETE to confirm<input value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="off" required /></label>
           {error && <p className="form-message" role="alert">{error}</p>}
           <div className="modal-actions">
-            <button className="button" type="button" onClick={() => { setConfirmDelete(false); setConfirmation('') }} disabled={busy}>Cancel</button>
+            <button className="button" type="button" onClick={dismissModal} disabled={busy}>Cancel</button>
             <button className="button button-danger" type="submit" disabled={confirmation !== 'DELETE' || busy}>Permanently delete data</button>
           </div>
         </form>

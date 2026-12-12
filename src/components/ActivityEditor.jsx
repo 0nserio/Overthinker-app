@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AlertCircle, Trash2 } from 'lucide-react'
 import { findConflicts, uniqueLabels, validateActivity } from '../utils/activities.js'
-import Modal from './Modal.jsx'
+import Modal, { dismissModal } from './Modal.jsx'
 
 export default function ActivityEditor({ activity, exists, thought, update, onClose }) {
   const [draft, setDraft] = useState({ ...activity, tags: activity.tags.join(', ') })
@@ -108,7 +108,7 @@ export default function ActivityEditor({ activity, exists, thought, update, onCl
               <Trash2 size={15} />{confirmDelete ? 'Confirm delete' : 'Delete'}
             </button>
           )}
-          <button className="button" type="button" onClick={onClose}>Cancel</button>
+          <button className="button" type="button" onClick={dismissModal}>Cancel</button>
           <button className="button button-primary" type="submit" disabled={pending}>{conflicts.length ? 'Save with overlap' : 'Save activity'}</button>
         </div>
       </form>

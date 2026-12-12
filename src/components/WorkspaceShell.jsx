@@ -3,7 +3,7 @@ import {
   Asterisk, CalendarDays, ChevronRight, Menu, Moon, NotebookPen,
   PanelLeftClose, PanelLeftOpen, Settings2, Sun, Timer, BookOpen, CircleCheck,
 } from 'lucide-react'
-import Modal from './Modal.jsx'
+import Modal, { dismissModal } from './Modal.jsx'
 
 export const WORKSPACES = [
   { key: 'today', title: 'Today', icon: CircleCheck },
@@ -27,7 +27,7 @@ function Navigation({ page, onNavigate }) {
   )
 }
 
-export default function WorkspaceShell({ page, preferences, updatePreferences, dark, error, children }) {
+export default function WorkspaceShell({ page, section, preferences, updatePreferences, dark, error, children }) {
   const [drawer, setDrawer] = useState(false)
   const collapsed = preferences.sidebarCollapsed
   const current = WORKSPACES.find(workspace => workspace.key === page)
@@ -52,8 +52,8 @@ export default function WorkspaceShell({ page, preferences, updatePreferences, d
       </aside>
       <div className="workspace-frame">
         <header className="topbar">
-          <button className="icon-button mobile-menu" type="button" aria-label="Open navigation" onClick={() => setDrawer(true)}><Menu size={21} /></button>
-          <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{current.title}</strong></div>
+          <button className="icon-button mobile-menu" type="button" aria-label="Open navigation" aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={21} /></button>
+          <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} />{section ? <><span>{current.title}</span><ChevronRight size={14} /><strong>{section}</strong></> : <strong>{current.title}</strong>}</div>
           <button className="icon-button theme-button" type="button" aria-label={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => updatePreferences({ theme: dark ? 'light' : 'dark' })}>
             {dark ? <Sun size={19} /> : <Moon size={18} />}
           </button>
@@ -65,7 +65,7 @@ export default function WorkspaceShell({ page, preferences, updatePreferences, d
       </div>
       {drawer && (
         <Modal title="Overthinker" onClose={() => setDrawer(false)} className="navigation-drawer">
-          <Navigation page={page} onNavigate={() => setDrawer(false)} />
+          <Navigation page={page} onNavigate={dismissModal} />
         </Modal>
       )}
     </div>

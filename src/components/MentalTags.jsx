@@ -68,13 +68,15 @@ export default function MentalTags({ data, update, today }) {
         <button className="mental-tag custom-tag" type="button" aria-expanded={formOpen} onClick={() => setFormOpen(!formOpen)}><Plus size={15} />Custom</button>
       </div>
       {formOpen && (
-        <form className="inline-form mt-3" onSubmit={event => { event.preventDefault(); log(custom, true) }}>
+        <form className="inline-form motion-feedback mt-3" onSubmit={event => { event.preventDefault(); log(custom, true) }}>
           <input aria-label="Custom tag" autoFocus maxLength={30} required placeholder="Name your tag" value={custom} onChange={event => setCustom(event.target.value)} />
           <button className="button" type="submit">Add tag</button>
         </form>
       )}
       <div className="check-in-feedback">
-        <p role="status" className="check-in-status">{message || (recent ? `Last check-in · ${recent.tag} at ${formatTimestamp(recent.timestamp)}` : '')}</p>
+        <p role="status" className="check-in-status">
+          {message ? <span className="motion-feedback" key={lastCheckIn?.id ?? message}>{message}</span> : recent && `Last check-in · ${recent.tag} at ${formatTimestamp(recent.timestamp)}`}
+        </p>
         {lastCheckIn && today.some(entry => entry.id === lastCheckIn.id && entry.updatedAt === lastCheckIn.updatedAt) &&
           <button className="text-link" type="button" onClick={undo} disabled={pending}>Undo</button>}
       </div>
