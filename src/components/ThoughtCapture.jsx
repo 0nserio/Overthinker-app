@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowUpRight, NotebookPen } from 'lucide-react'
 import SectionCard from './SectionCard.jsx'
 import { thoughtTitle } from '../utils/thoughts.js'
-import { remainingTime } from '../utils/timer.js'
+import { captureTimer } from '../utils/timer.js'
 
 export default function ThoughtCapture({ update }) {
   const [text, setText] = useState('')
@@ -16,7 +16,7 @@ export default function ThoughtCapture({ update }) {
     const id = crypto.randomUUID()
     const now = Date.now()
     const saved = await update(data => {
-      const timer = data.timer && remainingTime(data.timer, now) > 0 ? data.timer : null
+      const timer = captureTimer(data.timer, now)
       const capture = { id, body, createdAt: now, updatedAt: now, activityId: timer?.activityId ?? null, sessionId: timer?.id ?? null }
       if (asNote) {
         return { ...data, notes: [{ ...capture, title: thoughtTitle(body) }, ...data.notes] }

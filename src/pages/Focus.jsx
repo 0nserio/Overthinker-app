@@ -2,7 +2,7 @@ import { History } from 'lucide-react'
 import FocusTimer from '../components/FocusTimer.jsx'
 import SectionCard from '../components/SectionCard.jsx'
 import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
-import { formatDuration } from '../utils/timer.js'
+import { formatDuration, STRATEGY_LABELS } from '../utils/timer.js'
 
 function buildTimeline(sessions) {
   const groups = new Map()
@@ -15,13 +15,13 @@ function buildTimeline(sessions) {
   return [...groups]
 }
 
-export default function Focus({ data, update, updatePreferences }) {
+export default function Focus({ data, update, updatePreferences, runTimer }) {
   const groups = buildTimeline(data.sessions)
   return (
     <div className="page-stack">
       <div className="page-heading"><h1>Focus</h1></div>
       <div className="focus-grid">
-        <FocusTimer data={data} update={update} updatePreferences={updatePreferences} />
+        <FocusTimer data={data} update={update} updatePreferences={updatePreferences} runTimer={runTimer} />
         <SectionCard icon={History} title="Session timeline">
           {!groups.length && <p className="section-empty">Your sessions will appear here after you finish or stop a timer.</p>}
           {groups.map(([day, sessions]) => (
@@ -36,7 +36,14 @@ export default function Focus({ data, update, updatePreferences }) {
                       <div className="timeline-details">
                         <strong>{session.mode === 'focus' ? 'Focus session' : 'Break'}</strong>
                         <span>{formatTimestamp(session.endedAt)} · {session.status === 'completed' ? 'Completed' : session.status === 'reset' ? 'Reset' : 'Stopped'}</span>
+                        {session.strategy && session.strategy !== 'pomodoro' && <span>{STRATEGY_LABELS[session.strategy]}</span>}
                         {activity && <span>{activity.title}</span>}
+                        {session.needsReview && (session.reviewedAt ? <span>Long session reviewed</span> :
+                          <button className="text-link self-start" type="button" onClick={() => update(current => {
+                            const row = current.sessions.find(item => item.id === session.id)
+                            if (!row?.needsReview || row.reviewedAt) return current
+                            return { ...current, sessions: current.sessions.map(item => item === row ? { ...item, reviewedAt: Date.now() } : item) }
+                          })}>Mark long session reviewed</button>)}
                         {observations.length > 0 && <span>{observations.map(entry => entry.tag).join(', ')}</span>}
                       </div>
                       <span className="session-duration">{formatDuration(session.elapsedMs)}</span>

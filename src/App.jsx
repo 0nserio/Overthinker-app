@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { deliverCompletionAlert } from './services/completionAlerts.js'
 import ActivityEditor from './components/ActivityEditor.jsx'
 import { thoughtTitle } from './utils/thoughts.js'
 import WorkspaceShell, { WORKSPACES } from './components/WorkspaceShell.jsx'
@@ -28,10 +29,24 @@ export default function App() {
   const previousRoute = useRef(route)
   const [editor, setEditor] = useState(null)
   const { data, error, loading, migrationWarning, update, commit, service, clearMigrationWarning } = useWorkspace()
+  const [completion, setCompletion] = useState(null)
+  const [dismissedCompletion, setDismissedCompletion] = useState(null)
+  const runTimer = useCallback(async change => {
+    const result = await commit(change)
+    if (result.completion) {
+      setCompletion(result.completion)
+      deliverCompletionAlert(result.completion)
+    }
+    return result
+  }, [commit])
   const now = new Date(useClock(30_000))
   const today = dateKey(now)
   const dark = useTheme(data.preferences.theme)
-  useTimerCompletion(data.timer, commit)
+  useTimerCompletion(data.timer, runTimer)
+  const recentDeadline = useMemo(() => data.sessions.reduce((latest, session) =>
+    session.completion === 'deadline' && (!latest || session.endedAt > latest.endedAt) ? session : latest, null), [data.sessions])
+  const notice = completion && completion.id === recentDeadline?.id ? completion
+    : recentDeadline && now.getTime() - recentDeadline.endedAt < 10 * 60_000 ? recentDeadline : null
 
   useEffect(() => {
     const onHashChange = () => setRoute(currentRoute())
@@ -53,7 +68,7 @@ export default function App() {
     return update(current => ({
       ...current,
       preferences: { ...current.preferences, ...patch },
-      timerMode: patch.breakMinutes === 0 && !current.timer ? 'focus' : current.timerMode,
+      timerMode: patch.breakMinutes === 0 && !current.timer && !current.breakOffer ? 'focus' : current.timerMode,
     }))
   }
 
@@ -80,12 +95,20 @@ export default function App() {
 
   return (
     <WorkspaceShell page={page} section={inLibrary ? 'Library' : undefined} preferences={data.preferences} updatePreferences={updatePreferences} dark={dark} error={error || migrationWarning}>
+      <div className="completion-notice" role="status">
+        {!data.timer && notice && notice.id !== dismissedCompletion && (
+          <div className="notice data-actions motion-feedback">
+            <span>{notice.mode === 'focus' ? 'Focus timer complete.' : 'Break timer complete.'}</span>
+            <button className="text-link" type="button" onClick={() => setDismissedCompletion(notice.id)}>Dismiss</button>
+          </div>
+        )}
+      </div>
       {loading ? <p role="status" className="muted">Opening your workspace…</p> : (
         <div key={page} className="motion-workspace">
           {page === 'today' && <Today {...activityActions} data={data} update={update} updatePreferences={updatePreferences}
-            day={today} hour={now.getHours()} onQuickActivity={addQuickActivity} />}
+            day={today} hour={now.getHours()} runTimer={runTimer} onQuickActivity={addQuickActivity} />}
           {page === 'calendar' && <Calendar {...activityActions} activities={data.activities} today={today} />}
-          {page === 'focus' && <Focus data={data} update={update} updatePreferences={updatePreferences} />}
+          {page === 'focus' && <Focus data={data} update={update} updatePreferences={updatePreferences} runTimer={runTimer} />}
           {page === 'notes' && <Notes data={data} update={update} thinking={route === 'notes/thinking'} onPlan={thought =>
             setEditor({ activity: newActivity(today, thoughtTitle(thought.body)), exists: false, thought })
           } onOpenActivity={activityActions.onEditActivity} />}

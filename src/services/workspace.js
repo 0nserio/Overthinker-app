@@ -1,7 +1,7 @@
 import { liveQuery } from 'dexie'
 import { mergeWorkspace, parseBackup, validateWorkspace } from '../data/backup.js'
 import { Repository, WorkspaceDatabase } from '../data/database.js'
-import { COLLECTIONS, emptyWorkspace, migrateLegacy, normalizeTimer, STORAGE_KEY, tagKey } from '../data/workspaceModel.js'
+import { COLLECTIONS, emptyWorkspace, migrateLegacy, normalizePreferences, normalizeTimer, STORAGE_KEY, tagKey } from '../data/workspaceModel.js'
 
 const STATE_KEY = 'workspace'
 const MIGRATION_KEY = 'legacy-v1'
@@ -50,9 +50,10 @@ export class WorkspaceRepository {
       ...Object.fromEntries(Object.keys(this.collections).map((key, index) => [key, rows[index]])),
     }
     if (setting) {
-      workspace.preferences = setting.preferences
+      workspace.preferences = normalizePreferences(setting.preferences)
       workspace.timer = normalizeTimer(setting.timer)
       workspace.timerMode = setting.timerMode
+      workspace.breakOffer = setting.breakOffer ?? null
     }
     workspace.observations.sort((a, b) => a.timestamp - b.timestamp)
     workspace.customTags = workspace.tags.map(tag => tag.label).sort((a, b) => a.localeCompare(b))
@@ -62,9 +63,9 @@ export class WorkspaceRepository {
   async write(before, next, forceSettings = false) {
     validateWorkspace(next)
     await Promise.all(Object.entries(this.collections).map(([key, repository]) => repository.apply(before[key], next[key])))
-    if (forceSettings || before.timer !== next.timer || before.timerMode !== next.timerMode || before.preferences !== next.preferences) {
-      const { preferences, timer, timerMode } = next
-      await this.settings.put({ key: STATE_KEY, preferences, timer, timerMode })
+    if (forceSettings || before.timer !== next.timer || before.timerMode !== next.timerMode || before.preferences !== next.preferences || before.breakOffer !== next.breakOffer) {
+      const { preferences, timer, timerMode, breakOffer } = next
+      await this.settings.put({ key: STATE_KEY, preferences, timer, timerMode, breakOffer })
     }
   }
 
@@ -146,7 +147,13 @@ export class WorkspaceRepository {
           })
         }
         await this.write(workspace, next)
-        return { status: 'applied', event }
+        const completed = event?.type === 'completed' && next.sessions.find(session =>
+          session.id === event.sessionId && session.completion === 'deadline'
+        )
+        return { status: 'applied', event, completion: completed ? {
+          id: completed.id, mode: completed.mode, endedAt: completed.endedAt,
+          sound: next.preferences.completionSound, notification: next.preferences.completionNotification,
+        } : null }
       })
     } catch (error) {
       throw describeStorageError(error)

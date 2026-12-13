@@ -4,7 +4,7 @@ import { MENTAL_STATES } from '../data/workspaceModel.js'
 import { currentActivity, uniqueLabels } from '../utils/activities.js'
 import { changeCheckIn } from '../utils/checkIns.js'
 import { formatTimestamp } from '../utils/dates.js'
-import { remainingTime } from '../utils/timer.js'
+import { captureTimer } from '../utils/timer.js'
 import SectionCard from './SectionCard.jsx'
 
 const tagIcons = [Crosshair, Waves, Shuffle, Brain, Sparkles, Leaf, Anchor, Moon]
@@ -27,7 +27,7 @@ export default function MentalTags({ data, update, today }) {
     const saved = await update(current => {
       const existing = [...MENTAL_STATES, ...current.customTags].find(item => item.toLowerCase() === name.toLowerCase())
       const label = existing ?? name
-      const activeTimer = current.timer && remainingTime(current.timer, timestamp) > 0 ? current.timer : null
+      const activeTimer = captureTimer(current.timer, timestamp)
       const activityId = activeTimer?.activityId ?? currentActivity(current.activities, new Date(timestamp))?.id ?? null
       return {
         ...current,

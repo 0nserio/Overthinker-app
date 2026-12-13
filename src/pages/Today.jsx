@@ -22,7 +22,7 @@ function DailyProgress({ completed, count }) {
   )
 }
 
-export default function Today({ data, update, updatePreferences, day, hour, onNewActivity, onQuickActivity, onEditActivity, onToggleActivity }) {
+export default function Today({ data, update, updatePreferences, runTimer, day, hour, onNewActivity, onQuickActivity, onEditActivity, onToggleActivity }) {
   const [title, setTitle] = useState('')
   const [saving, setSaving] = useState(false)
   const activities = activitiesOn(data.activities, day)
@@ -71,7 +71,7 @@ export default function Today({ data, update, updatePreferences, day, hour, onNe
           <ThoughtCapture update={update} />
         </div>
         <div className="page-stack">
-          <FocusTimer data={data} update={update} updatePreferences={updatePreferences} />
+          <FocusTimer data={data} update={update} updatePreferences={updatePreferences} runTimer={runTimer} />
           <MentalTags data={data} update={update} today={observations} />
         </div>
       </div>

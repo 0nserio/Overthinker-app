@@ -220,3 +220,31 @@ test('a V1 backup and old IndexedDB timer keep remaining time and identity', asy
   await db.table('settings').put({ key: 'workspace', preferences: legacy.preferences, timerMode: 'focus', timer })
   assert.deepEqual((await repository.load()).timer.runningSince, imported.timer.runningSince)
 })
+
+test('a natural completion yields one alert receipt and manual completion yields none', async t => {
+  const { repository, db } = fixture(t)
+  const other = new WorkspaceRepository(db, () => null)
+  await repository.update(data => ({
+    ...data, preferences: { ...data.preferences, focusMinutes: 1, completionSound: true },
+  }))
+  await repository.update(data => startTimer(data, timestamp))
+  const expected = (await repository.load()).timer
+  const results = await Promise.all([
+    repository.update(data => transitionTimer(data, expected, 'expire', timestamp + MINUTE)),
+    other.update(data => transitionTimer(data, expected, 'expire', timestamp + MINUTE)),
+  ])
+  const receipts = results.flatMap(result => result.completion ? [result.completion] : [])
+  assert.deepEqual(receipts, [{ id: expected.id, mode: 'focus', endedAt: timestamp + MINUTE, sound: true, notification: false }])
+  await repository.update(data => ({
+    ...data, timerMode: 'focus', preferences: { ...data.preferences, focusStrategy: 'flowtime' },
+  }))
+  await repository.update(data => startTimer(data, timestamp + MINUTE))
+  const flow = (await repository.load()).timer
+  const finish = await repository.update(data => transitionTimer(data, flow, 'finish', timestamp + 36 * MINUTE))
+  assert.equal(finish.completion, null)
+  const saved = await repository.load()
+  assert.equal(saved.breakOffer.minutes, 7)
+  const restored = fixture(t).repository
+  await restored.restore(JSON.stringify(makeBackup(saved)), true)
+  assert.deepEqual((await restored.load()).breakOffer, saved.breakOffer)
+})

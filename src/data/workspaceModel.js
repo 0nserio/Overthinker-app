@@ -1,8 +1,18 @@
 import { TIME_PATTERN, validateActivity } from '../utils/activities.js'
 import { isDateKey } from '../utils/dates.js'
+import { FOCUS_STRATEGIES, MINUTE } from '../utils/timer.js'
 
 export const STORAGE_KEY = 'overthinker.workspace.v1'
 export const MENTAL_STATES = ['Focused', 'In flow', 'Distracted', 'Overthinking', 'Curious', 'Calm', 'Stuck', 'Tired']
+
+export const DEFAULT_FOCUS_PREFERENCES = {
+  focusStrategy: 'pomodoro',
+  flowRatio: 5,
+  flowMin: 1,
+  flowMax: 30,
+  completionSound: false,
+  completionNotification: false,
+}
 
 export function emptyWorkspace() {
   return {
@@ -18,6 +28,7 @@ export function emptyWorkspace() {
     reflections: [],
     timer: null,
     timerMode: 'focus',
+    breakOffer: null,
     preferences: {
       name: '',
       theme: 'system',
@@ -25,6 +36,7 @@ export function emptyWorkspace() {
       focusMinutes: 25,
       breakMinutes: 5,
       focusActivityId: null,
+      ...DEFAULT_FOCUS_PREFERENCES,
     },
   }
 }
@@ -36,6 +48,13 @@ const isTimestamp = value => value === null || isNumber(value)
 const validList = (value, check) => Array.isArray(value) && value.every(check)
 const validMinutes = (value, min) => Number.isInteger(value) && value >= min && value <= 180
 const validMode = value => value === 'focus' || value === 'break'
+const optional = (value, check) => value === undefined || check(value)
+const isBoolean = value => typeof value === 'boolean'
+const validStrategy = value => FOCUS_STRATEGIES.includes(value)
+
+export function normalizePreferences(preferences) {
+  return preferences && { ...DEFAULT_FOCUS_PREFERENCES, ...preferences }
+}
 
 function validActivity(activity) {
   return activity && ['id', 'title', 'date', 'start', 'end', 'category'].every(field => isString(activity[field])) &&
@@ -71,8 +90,10 @@ function validLegacyTimer(timer) {
 function validTimer(timer) {
   return timer === null || (timer && isString(timer.id) && validMode(timer.mode) &&
     isLink(timer.activityId) && isNumber(timer.startedAt) && isTimestamp(timer.runningSince) &&
-    isNumber(timer.durationMs) && timer.durationMs >= 60_000 && timer.durationMs <= 180 * 60_000 &&
-    isNumber(timer.elapsedMs) && timer.elapsedMs >= 0 && timer.elapsedMs <= timer.durationMs &&
+    optional(timer.strategy, validStrategy) && optional(timer.needsReview, isBoolean) &&
+    (timer.durationMs === null ? timer.mode === 'focus' && ['open', 'flowtime'].includes(timer.strategy)
+      : isNumber(timer.durationMs) && timer.durationMs >= MINUTE && timer.durationMs <= 180 * MINUTE) &&
+    isNumber(timer.elapsedMs) && timer.elapsedMs >= 0 && (timer.durationMs === null || timer.elapsedMs <= timer.durationMs) &&
     Number.isSafeInteger(timer.revision) && timer.revision >= 0)
 }
 
@@ -127,13 +148,13 @@ const shapes = {
   activities: ['id', 'title', 'date', 'start', 'end', 'category', 'tags', 'completedAt', 'createdAt', 'updatedAt'],
   notes: ['id', 'title', 'body', 'createdAt', 'updatedAt', 'activityId', 'sessionId'],
   observations: ['id', 'tag', 'timestamp', 'activityId', 'sessionId', 'createdAt', 'updatedAt'],
-  sessions: ['id', 'mode', 'activityId', 'startedAt', 'endedAt', 'elapsedMs', 'status'],
+  sessions: ['id', 'mode', 'activityId', 'startedAt', 'endedAt', 'elapsedMs', 'status', 'strategy', 'completion', 'needsReview', 'reviewedAt'],
   sessionEvents: ['id', 'sessionId', 'type', 'timestamp'],
   tags: ['id', 'label', 'nameKey', 'createdAt'],
   reflections: ['id', 'date', 'text', 'createdAt', 'updatedAt'],
   thoughts: ['id', 'body', 'status', 'createdAt', 'updatedAt', 'activityId', 'sessionId', 'noteId'],
-  preferences: ['name', 'theme', 'sidebarCollapsed', 'focusMinutes', 'breakMinutes', 'focusActivityId'],
-  timer: ['id', 'mode', 'activityId', 'startedAt', 'changedAt', 'runningSince', 'elapsedMs', 'revision', 'durationMs'],
+  preferences: ['name', 'theme', 'sidebarCollapsed', 'focusMinutes', 'breakMinutes', 'focusActivityId', ...Object.keys(DEFAULT_FOCUS_PREFERENCES)],
+  timer: ['id', 'mode', 'activityId', 'startedAt', 'changedAt', 'runningSince', 'elapsedMs', 'revision', 'durationMs', 'strategy', 'needsReview'],
 }
 
 export function pickRecord(key, row) {
@@ -147,7 +168,10 @@ const checks = {
     Boolean(row.title.trim() || row.body.trim()) && uuidLink(row.activityId) && uuidLink(row.sessionId),
   observations: row => validObservation(row) && nonempty(row.tag, 30) && uuidLink(row.activityId) &&
     uuidLink(row.sessionId) && isNumber(row.createdAt) && isNumber(row.updatedAt),
-  sessions: row => validSession(row) && uuidLink(row.activityId) && row.endedAt >= row.startedAt && row.elapsedMs <= 180 * 60_000,
+  sessions: row => validSession(row) && uuidLink(row.activityId) && row.endedAt >= row.startedAt &&
+    optional(row.strategy, validStrategy) && optional(row.completion, value => value === null || value === 'deadline' || value === 'manual') &&
+    optional(row.needsReview, isBoolean) && optional(row.reviewedAt, isNumber) &&
+    (row.mode === 'focus' && ['open', 'flowtime'].includes(row.strategy) || row.elapsedMs <= 180 * MINUTE),
   sessionEvents: row => isUuid(row.sessionId) && isNumber(row.timestamp) &&
     ['started', 'paused', 'resumed', 'completed', 'stopped', 'reset'].includes(row.type),
   tags: row => nonempty(row.label, 30) && row.nameKey === tagKey(row.label) && isTimestamp(row.createdAt),
@@ -160,10 +184,22 @@ export function validRecord(key, row) {
   return row && isUuid(row.id) && checks[key](row)
 }
 
+function validOffer(offer) {
+  return offer === null || (offer && isUuid(offer.sessionId) && validMinutes(offer.min, 1) &&
+    validMinutes(offer.max, offer.min) && Number.isInteger(offer.minutes) &&
+    offer.minutes >= offer.min && offer.minutes <= offer.max)
+}
+
 export function validSettings(data) {
-  return validPreferences(data.preferences) && bounded(data.preferences.name, 45) &&
-    uuidLink(data.preferences.focusActivityId) && validMode(data.timerMode) && validTimer(data.timer) &&
-    (!data.timer || (isUuid(data.timer.id) && uuidLink(data.timer.activityId) && isTimestamp(data.timer.changedAt)))
+  const { preferences } = data
+  return validPreferences(preferences) && bounded(preferences.name, 45) &&
+    validStrategy(preferences.focusStrategy) && Number.isInteger(preferences.flowRatio) &&
+    preferences.flowRatio >= 1 && preferences.flowRatio <= 60 &&
+    validMinutes(preferences.flowMin, 1) && validMinutes(preferences.flowMax, preferences.flowMin) &&
+    isBoolean(preferences.completionSound) && isBoolean(preferences.completionNotification) &&
+    uuidLink(preferences.focusActivityId) && validMode(data.timerMode) && validTimer(data.timer) &&
+    validOffer(data.breakOffer) && (!data.timer || (data.breakOffer === null &&
+      isUuid(data.timer.id) && uuidLink(data.timer.activityId) && isTimestamp(data.timer.changedAt)))
 }
 
 function stableIds() {
@@ -206,6 +242,6 @@ export function migrateLegacy(data) {
     tags: [...tags.values()],
     timer: data.timer && pickRecord('timer', links({ ...normalizeTimer(data.timer), changedAt: null })),
     timerMode: data.timerMode,
-    preferences: pickRecord('preferences', { ...data.preferences, focusActivityId: id(data.preferences.focusActivityId) }),
+    preferences: pickRecord('preferences', { ...normalizePreferences(data.preferences), focusActivityId: id(data.preferences.focusActivityId) }),
   }
 }
