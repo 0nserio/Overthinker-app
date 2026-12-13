@@ -119,13 +119,15 @@ export default function CheckInHistory({ entries, data, update }) {
     if (deletingPending) return
     setDeletingPending(true)
     let stale = false
+    let resetGeneration
     const saved = await update(current => {
+      resetGeneration = current.resetGeneration
       const next = changeCheckIn(current, deleting, () => null)
       stale = next === current
       return next
     })
     if (saved) {
-      setLastDeletion(deleting)
+      setLastDeletion({ entry: deleting, resetGeneration })
       if (lastEdit?.after.id === deleting.id) setLastEdit(null)
       setDeleting(null)
       setStatus('Check-in deleted.')
@@ -136,14 +138,14 @@ export default function CheckInHistory({ entries, data, update }) {
   async function undoDeletion() {
     if (undoing) return
     setUndoing(true)
-    let alreadyExists = false
+    let unavailable = false
     const saved = await update(current => {
-      const next = restoreCheckIn(current, lastDeletion)
-      alreadyExists = next === current
+      const next = restoreCheckIn(current, lastDeletion.entry, lastDeletion.resetGeneration)
+      unavailable = next === current
       return next
     })
-    if (saved || alreadyExists) setLastDeletion(null)
-    setStatus(saved ? 'Check-in restored.' : alreadyExists ? 'This check-in already exists.' : 'The check-in could not be restored.')
+    if (saved || unavailable) setLastDeletion(null)
+    setStatus(saved ? 'Check-in restored.' : unavailable ? 'This deletion can no longer be undone.' : 'The check-in could not be restored.')
     setUndoing(false)
   }
 
@@ -177,7 +179,7 @@ export default function CheckInHistory({ entries, data, update }) {
       </div>
       {deleting && <Modal title="Delete check-in" canClose={!deletingPending} onClose={() => setDeleting(null)}>
         <div className="form-stack">
-          <p>Delete this {checkInLabel(deleting)} check-in? You can undo the deletion in Reflect.</p>
+          <p>Delete the check-in “{checkInLabel(deleting)}”? You can undo the deletion in Reflect.</p>
           {deleteError && <p className="form-message" role="alert">{deleteError}</p>}
           <div className="modal-actions">
             <button className="button" type="button" disabled={deletingPending} onClick={dismissModal}>Cancel</button>

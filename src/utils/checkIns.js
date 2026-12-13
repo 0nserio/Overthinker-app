@@ -35,8 +35,8 @@ export function changeCheckIn(workspace, expected, change) {
   }
 }
 
-export function restoreCheckIn(workspace, entry, now = Date.now()) {
-  if (workspace.observations.some(row => row.id === entry.id)) return workspace
+export function restoreCheckIn(workspace, entry, resetGeneration, now = Date.now()) {
+  if (workspace.resetGeneration !== resetGeneration || workspace.observations.some(row => row.id === entry.id)) return workspace
   const restored = { ...entry, updatedAt: Math.max(now, entry.updatedAt + 1) }
   return { ...workspace, observations: [...workspace.observations, restored] }
 }

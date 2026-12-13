@@ -7,6 +7,7 @@ import { COMPLETION_ALERT_MAX_AGE, COMPLETION_ALERT_PREFERENCES } from './comple
 const STATE_KEY = 'workspace'
 const MIGRATION_KEY = 'legacy-v1'
 const COMPLETION_KEY = 'timer-completion'
+const RESET_GENERATION_KEY = 'workspace-reset-generation'
 
 function loggedEvent(before, next) {
   const previous = before.timer
@@ -43,12 +44,14 @@ export class WorkspaceRepository {
   }
 
   async read() {
-    const [setting, ...rows] = await Promise.all([
+    const [setting, reset, ...rows] = await Promise.all([
       this.settings.get(STATE_KEY),
+      this.settings.get(RESET_GENERATION_KEY),
       ...Object.values(this.collections).map(repository => repository.all()),
     ])
     const workspace = {
       ...emptyWorkspace(),
+      resetGeneration: reset?.id ?? null,
       ...Object.fromEntries(Object.keys(this.collections).map((key, index) => [key, rows[index]])),
     }
     if (setting) {
@@ -195,7 +198,10 @@ export class WorkspaceRepository {
           ? { next: restored, added: Object.keys(COLLECTIONS).reduce((sum, key) => sum + restored[key].length, 0) }
           : mergeWorkspace(workspace, restored, hasSettings)
         await this.write(workspace, next, true)
-        if (replace) await this.settings.delete(COMPLETION_KEY)
+        if (replace) {
+          await this.settings.delete(COMPLETION_KEY)
+          await this.settings.put({ key: RESET_GENERATION_KEY, id: crypto.randomUUID() })
+        }
         return added
       })
     } catch (error) {
@@ -214,6 +220,7 @@ export class WorkspaceRepository {
       await Promise.all(Object.values(this.collections).map(repository => repository.table.clear()))
       await this.settings.delete(STATE_KEY)
       await this.settings.delete(COMPLETION_KEY)
+      await this.settings.put({ key: RESET_GENERATION_KEY, id: crypto.randomUUID() })
       await this.settings.put({ key: MIGRATION_KEY, done: true })
     })
   }

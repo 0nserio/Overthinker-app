@@ -38,14 +38,19 @@ test('historical check-in deletion guards stale revisions and undo restores the 
   const original = (await first.load()).observations[0]
   await second.update(data => changeCheckIn(data, original, row => ({ ...row, energy: 'Peak' })))
   assert.equal((await first.update(data => changeCheckIn(data, original, () => null))).status, 'unchanged')
-  const current = (await first.load()).observations[0]
+  const snapshot = await first.load()
+  const current = snapshot.observations[0]
   assert.equal((await first.update(data => changeCheckIn(data, current, () => null))).status, 'applied')
   assert.equal((await second.load()).observations.length, 0)
-  const results = await Promise.all([first, second].map(repo => repo.update(data => restoreCheckIn(data, current, now))))
+  const undo = data => restoreCheckIn(data, current, snapshot.resetGeneration, now)
+  const results = await Promise.all([first, second].map(repo => repo.update(undo)))
   assert.deepEqual(results.map(result => result.status).sort(), ['applied', 'unchanged'])
   const restored = (await second.load()).observations[0]
   assert.deepEqual(restored, { ...current, updatedAt: current.updatedAt + 1 })
   assert.equal((await second.update(data => changeCheckIn(data, current, () => null))).status, 'unchanged')
+  await second.erase()
+  assert.equal((await first.update(undo)).status, 'unchanged')
+  assert.deepEqual((await first.load()).observations, [])
 })
 
 test('a passive tab can complete the timer and either tab can claim each alert channel only once', async t => {
