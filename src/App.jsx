@@ -28,6 +28,9 @@ export default function App() {
   const inLibrary = route === 'reflect/library'
   const previousRoute = useRef(route)
   const [editor, setEditor] = useState(null)
+  const [reflectionDate, setReflectionDate] = useState(null)
+  const [reflectionDrafts, setReflectionDrafts] = useState({})
+  const hasReflectionDrafts = Object.keys(reflectionDrafts).length > 0
   const { data, error, loading, migrationWarning, update, commit, service, clearMigrationWarning } = useWorkspace()
   const [completion, setCompletion] = useState(null)
   const [dismissedCompletion, setDismissedCompletion] = useState(null)
@@ -53,6 +56,16 @@ export default function App() {
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
+
+  useEffect(() => {
+    if (!hasReflectionDrafts) return
+    const protectDrafts = event => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', protectDrafts)
+    return () => window.removeEventListener('beforeunload', protectDrafts)
+  }, [hasReflectionDrafts])
 
   useEffect(() => {
     const workspace = WORKSPACES.find(item => item.key === page)
@@ -114,11 +127,15 @@ export default function App() {
           } onOpenActivity={activityActions.onEditActivity} />}
           {page === 'reflect' && (
             <>
-              <div hidden={inLibrary}><Reflect data={data} update={update} today={today} /></div>
+              <div hidden={inLibrary}><Reflect data={data} update={update} today={today} selected={reflectionDate}
+                onSelect={setReflectionDate} drafts={reflectionDrafts} setDrafts={setReflectionDrafts} /></div>
               {inLibrary && <Library />}
             </>
           )}
-          {page === 'settings' && <Settings preferences={data.preferences} updatePreferences={updatePreferences} service={service} onErase={clearMigrationWarning} />}
+          {page === 'settings' && <Settings preferences={data.preferences} updatePreferences={updatePreferences} service={service} onErase={() => {
+            setReflectionDrafts({})
+            clearMigrationWarning()
+          }} />}
         </div>
       )}
       {editor && <ActivityEditor {...editor} update={update} onClose={() => setEditor(null)} />}

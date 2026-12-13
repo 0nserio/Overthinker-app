@@ -34,3 +34,9 @@ export function changeCheckIn(workspace, expected, change) {
       : workspace.observations.filter(row => row !== current),
   }
 }
+
+export function restoreCheckIn(workspace, entry, now = Date.now()) {
+  if (workspace.observations.some(row => row.id === entry.id)) return workspace
+  const restored = { ...entry, updatedAt: Math.max(now, entry.updatedAt + 1) }
+  return { ...workspace, observations: [...workspace.observations, restored] }
+}

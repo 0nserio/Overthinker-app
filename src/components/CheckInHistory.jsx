@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Pencil, Radio } from 'lucide-react'
+import { Pencil, Radio, Trash2 } from 'lucide-react'
 import { ENERGY_RATINGS, MENTAL_STATES } from '../data/workspaceModel.js'
 import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
-import { changeCheckIn, checkInLabel } from '../utils/checkIns.js'
+import { changeCheckIn, checkInLabel, restoreCheckIn } from '../utils/checkIns.js'
 import Modal, { dismissModal } from './Modal.jsx'
 import SectionCard from './SectionCard.jsx'
 
@@ -91,6 +91,10 @@ function CheckInEditor({ entry, data, update, onSaved, onClose }) {
 export default function CheckInHistory({ entries, data, update }) {
   const [editing, setEditing] = useState(null)
   const [lastEdit, setLastEdit] = useState(null)
+  const [deleting, setDeleting] = useState(null)
+  const [lastDeletion, setLastDeletion] = useState(null)
+  const [deletingPending, setDeletingPending] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const [status, setStatus] = useState('')
   const [undoing, setUndoing] = useState(false)
   const sessions = data.timer ? [data.timer, ...data.sessions] : data.sessions
@@ -111,6 +115,38 @@ export default function CheckInHistory({ entries, data, update }) {
     setUndoing(false)
   }
 
+  async function deleteEntry() {
+    if (deletingPending) return
+    setDeletingPending(true)
+    let stale = false
+    const saved = await update(current => {
+      const next = changeCheckIn(current, deleting, () => null)
+      stale = next === current
+      return next
+    })
+    if (saved) {
+      setLastDeletion(deleting)
+      if (lastEdit?.after.id === deleting.id) setLastEdit(null)
+      setDeleting(null)
+      setStatus('Check-in deleted.')
+    } else setDeleteError(stale ? 'This check-in changed elsewhere. Close and reopen it.' : 'The check-in could not be deleted.')
+    setDeletingPending(false)
+  }
+
+  async function undoDeletion() {
+    if (undoing) return
+    setUndoing(true)
+    let alreadyExists = false
+    const saved = await update(current => {
+      const next = restoreCheckIn(current, lastDeletion)
+      alreadyExists = next === current
+      return next
+    })
+    if (saved || alreadyExists) setLastDeletion(null)
+    setStatus(saved ? 'Check-in restored.' : alreadyExists ? 'This check-in already exists.' : 'The check-in could not be restored.')
+    setUndoing(false)
+  }
+
   return (
     <SectionCard title="Recorded check-ins" icon={Radio}>
       {!entries.length && <p className="section-empty">No check-ins were recorded in this period.</p>}
@@ -125,7 +161,11 @@ export default function CheckInHistory({ entries, data, update }) {
                 {formatDate(dateKey(new Date(entry.timestamp)), { month: 'short', day: 'numeric' })} · {formatTimestamp(entry.timestamp)}
                 {context.length ? ` · ${context.join(' · ')}` : ''}
               </small></span>
-              <button className="icon-button" type="button" aria-label={`Edit ${checkInLabel(entry)} check-in`} onClick={() => setEditing(entry)}><Pencil size={15} /></button>
+              <div className="flex shrink-0">
+                <button className="icon-button" type="button" aria-label={`Edit ${checkInLabel(entry)} check-in`} onClick={() => setEditing(entry)}><Pencil size={15} aria-hidden="true" /></button>
+                <button className="icon-button" type="button" aria-label={`Delete ${checkInLabel(entry)} check-in`}
+                  onClick={() => { setDeleteError(''); setDeleting(entry) }}><Trash2 size={15} aria-hidden="true" /></button>
+              </div>
             </li>
           )
         })}
@@ -133,7 +173,18 @@ export default function CheckInHistory({ entries, data, update }) {
       <div className="check-in-feedback">
         <p role="status" className="check-in-status">{status && <span className="motion-feedback" key={status}>{status}</span>}</p>
         {lastEdit && <button className="text-link" type="button" disabled={undoing} onClick={undo}>Undo edit</button>}
+        {lastDeletion && <button className="text-link" type="button" disabled={undoing} onClick={undoDeletion}>Undo deletion</button>}
       </div>
+      {deleting && <Modal title="Delete check-in" canClose={!deletingPending} onClose={() => setDeleting(null)}>
+        <div className="form-stack">
+          <p>Delete this {checkInLabel(deleting)} check-in? You can undo the deletion in Reflect.</p>
+          {deleteError && <p className="form-message" role="alert">{deleteError}</p>}
+          <div className="modal-actions">
+            <button className="button" type="button" disabled={deletingPending} onClick={dismissModal}>Cancel</button>
+            <button className="button button-danger" type="button" disabled={deletingPending} onClick={deleteEntry}>Delete check-in</button>
+          </div>
+        </div>
+      </Modal>}
       {editing && <CheckInEditor entry={editing} data={data} update={update} onClose={() => setEditing(null)}
         onSaved={(before, after) => { setEditing(null); setLastEdit({ before, after }); setStatus('Check-in updated.') }} />}
     </SectionCard>

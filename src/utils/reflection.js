@@ -1,6 +1,21 @@
 import { addDays, dateKey, startOfWeek } from './dates.js'
 import { ENERGY_RATINGS } from '../data/workspaceModel.js'
 
+export function sameReflection(first, second) {
+  return first?.id === second?.id && first?.updatedAt === second?.updatedAt && first?.text === second?.text
+}
+
+export function saveReflection(workspace, date, text, base, now = Date.now()) {
+  const existing = workspace.reflections.find(entry => entry.date === date)
+  if (!sameReflection(existing, base)) return workspace
+  const reflection = {
+    id: existing?.id ?? crypto.randomUUID(), date, text,
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: existing ? Math.max(now, existing.updatedAt + 1) : now,
+  }
+  return { ...workspace, reflections: [...workspace.reflections.filter(entry => entry.date !== date), reflection] }
+}
+
 export function reflectionStreak(reflections, today) {
   const days = new Set(reflections.map(reflection => reflection.date))
   let day = days.has(today) ? today : addDays(today, -1)
