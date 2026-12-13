@@ -115,7 +115,7 @@ export function transitionTimer(workspace, expected, action, now = Date.now()) {
   if (action === 'stop' || action === 'reset' || (action === 'finish' && timer.durationMs === null)) return finishTimer(workspace, timer, now, action, due)
   if ((action !== 'pause' || !running) && (action !== 'resume' || running)) return workspace
   if (dueNow) return finishTimer(workspace, timer, now, action, due)
-  const changedAt = Math.max(now, timer.changedAt ?? timer.startedAt)
+  const changedAt = Math.max(now, timer.changedAt ?? timer.runningSince ?? timer.startedAt + timer.elapsedMs)
   return {
     ...workspace,
     timer: {

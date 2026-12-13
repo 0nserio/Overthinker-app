@@ -72,7 +72,7 @@ export default function Reflect({ data, update, today, selected, onSelect, draft
   const [view, setView] = useState('day')
   const date = selected ?? today
   const week = view === 'week' ? weeklySummary(data, date) : null
-  const { completed, sessions, focusMs, counts, observations } = dailySummary(data, date)
+  const { completed, sessions, focusMs, counts, observations, pendingReview } = dailySummary(data, date)
   const streak = reflectionStreak(data.reflections, today)
   return (
     <div className="page-stack">
@@ -91,7 +91,7 @@ export default function Reflect({ data, update, today, selected, onSelect, draft
       {week ? <WeeklyReflection summary={week} /> : <>
         <div className="reflection-stats">
           <div className="stat card"><span><CircleCheck size={17} />Completed</span><strong>{completed.length}</strong></div>
-          <div className="stat card"><span><Timer size={17} />Focus time</span><strong>{formatDuration(focusMs)}</strong><small>{sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}</small></div>
+          <div className="stat card"><span><Timer size={17} />Focus time</span><strong>{formatDuration(focusMs)}</strong><small>{sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}{pendingReview > 0 && <> · <a className="text-link" href="#focus">{pendingReview} awaiting review</a></>}</small></div>
           <div className="stat card"><span><Sprout size={17} />Reflection streak</span><strong>{streak} {streak === 1 ? 'day' : 'days'}</strong><small>Consecutive days with a reflection</small></div>
         </div>
         <div className="reflection-grid">

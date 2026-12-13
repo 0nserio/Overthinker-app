@@ -1,4 +1,4 @@
-import { COLLECTIONS, emptyWorkspace, normalizePreferences, normalizeTimer, pickRecord, validRecord, validSettings } from './workspaceModel.js'
+import { COLLECTIONS, emptyWorkspace, normalizePreferences, normalizeTimer, pickRecord, timerChangedAt, validRecord, validSettings } from './workspaceModel.js'
 
 const BACKUP_FORMAT = 'overthinker.workspace'
 const BACKUP_VERSION = 2
@@ -45,6 +45,30 @@ export function makeBackup(data) {
   }
 }
 
+function validateSessionHistory(workspace) {
+  const sessions = new Map(workspace.sessions.map(row => [row.id, row]))
+  for (const session of workspace.sessions) {
+    const recorded = session.originalElapsedMs ?? session.elapsedMs
+    if (recorded > session.endedAt - session.startedAt ||
+      (session.reviewedAt != null && session.reviewedAt < session.endedAt)) {
+      throw new Error('A focus session has out of order timestamps or duration.')
+    }
+  }
+  for (const event of workspace.sessionEvents) {
+    const active = workspace.timer?.id === event.sessionId ? workspace.timer : null
+    const finished = sessions.get(event.sessionId)
+    const session = active ?? finished
+    if (!session) continue // Historical backups may have incomplete event history.
+    const last = active ? timerChangedAt(active) : finished.endedAt
+    if (event.timestamp < session.startedAt || event.timestamp > last ||
+      (event.type === 'started' && event.timestamp !== session.startedAt) ||
+      (['completed', 'stopped', 'reset'].includes(event.type) &&
+        (!finished || event.type !== finished.status || event.timestamp !== finished.endedAt))) {
+      throw new Error('A timer event has out of order timestamps.')
+    }
+  }
+}
+
 export function parseBackup(text) {
   let backup
   try {
@@ -63,6 +87,7 @@ export function parseBackup(text) {
     timer: backup.version === 1 ? normalizeTimer(workspace.timer) : workspace.timer,
   }
   validateWorkspace(source)
+  validateSessionHistory(source)
   return {
     ...emptyWorkspace(),
     ...Object.fromEntries(collectionKeys.map(key => [key, source[key].map(row => pickRecord(key, row))])),

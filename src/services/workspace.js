@@ -52,8 +52,8 @@ export class WorkspaceRepository {
     if (setting) {
       workspace.preferences = normalizePreferences(setting.preferences)
       workspace.timer = normalizeTimer(setting.timer)
-      workspace.timerMode = setting.timerMode
-      workspace.breakOffer = setting.breakOffer ?? null
+      workspace.timerMode = workspace.timer?.mode ?? setting.timerMode
+      workspace.breakOffer = !workspace.timer && workspace.timerMode === 'break' ? setting.breakOffer ?? null : null
     }
     workspace.observations.sort((a, b) => a.timestamp - b.timestamp)
     workspace.customTags = workspace.tags.map(tag => tag.label).sort((a, b) => a.localeCompare(b))

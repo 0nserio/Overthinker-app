@@ -107,7 +107,12 @@ export default function FocusTimer({ data, update, updatePreferences, runTimer }
   const label = running ? 'Pause' : timer ? 'Resume' : mode === 'focus' ? 'Start focus' : 'Start break'
 
   function selectMode(timerMode) {
-    update(current => current.timer || current.timerMode === timerMode ? current : { ...current, timerMode })
+    update(current => {
+      if (current.timer || current.timerMode === timerMode) return current
+      if (current.breakOffer) return offer?.sessionId === current.breakOffer.sessionId
+        ? chooseFlowBreak(current, offer.sessionId, null) : current
+      return { ...current, timerMode }
+    })
   }
 
   function toggle() {

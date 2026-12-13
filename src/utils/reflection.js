@@ -1,5 +1,6 @@
 import { addDays, dateKey, startOfWeek } from './dates.js'
 import { ENERGY_RATINGS } from '../data/workspaceModel.js'
+import { hasPendingReview } from './focusSessions.js'
 
 export function sameReflection(first, second) {
   return first?.id === second?.id && first?.updatedAt === second?.updatedAt && first?.text === second?.text
@@ -31,9 +32,10 @@ export function dailySummary(workspace, day) {
   const completed = workspace.activities.filter(activity =>
     activity.completedAt !== null && dateKey(new Date(activity.completedAt)) === day
   )
-  const sessions = workspace.sessions.filter(session =>
+  const allSessions = workspace.sessions.filter(session =>
     session.mode === 'focus' && dateKey(new Date(session.endedAt)) === day && session.elapsedMs > 0
   )
+  const sessions = allSessions.filter(session => !hasPendingReview(session))
   const focusMs = sessions.reduce((total, session) => total + session.elapsedMs, 0)
   const observations = workspace.observations.filter(observation =>
     dateKey(new Date(observation.timestamp)) === day
@@ -42,14 +44,14 @@ export function dailySummary(workspace, day) {
   for (const { tag } of observations) {
     if (tag) counts.set(tag, (counts.get(tag) ?? 0) + 1)
   }
-  return { completed, sessions, focusMs, observations, counts }
+  return { completed, sessions, focusMs, observations, counts, pendingReview: allSessions.length - sessions.length }
 }
 
 const TIME_BLOCKS = ['Overnight', 'Morning', 'Afternoon', 'Evening']
 const localDay = timestamp => dateKey(new Date(timestamp))
 
-function energyContext(sessions, observations) {
-  const eligible = new Map(sessions.filter(row => !row.needsReview || row.reviewedAt != null).map(row => [row.id, row]))
+function energyContext(sessions, observations, pendingReview) {
+  const eligible = new Map(sessions.map(row => [row.id, row]))
   const latest = new Map()
   for (const entry of observations) {
     const session = eligible.get(entry.sessionId)
@@ -78,7 +80,7 @@ function energyContext(sessions, observations) {
   return {
     ratedSessions: latest.size,
     eligibleSessions: eligible.size,
-    pendingReview: sessions.length - eligible.size,
+    pendingReview,
     comparisons: comparisons.length >= 2 ? comparisons : [],
   }
 }
@@ -88,7 +90,8 @@ export function weeklySummary(workspace, date) {
   const sunday = addDays(monday, 6)
   const includes = day => day >= monday && day <= sunday
   const observations = workspace.observations.filter(row => includes(localDay(row.timestamp)))
-  const sessions = workspace.sessions.filter(row => row.mode === 'focus' && row.elapsedMs > 0 && includes(localDay(row.endedAt)))
+  const allSessions = workspace.sessions.filter(row => row.mode === 'focus' && row.elapsedMs > 0 && includes(localDay(row.endedAt)))
+  const sessions = allSessions.filter(row => !hasPendingReview(row))
   const planned = workspace.activities.filter(row => includes(row.date))
   const completed = workspace.activities.filter(row => row.completedAt !== null && includes(localDay(row.completedAt)))
   const categories = new Map()
@@ -111,7 +114,7 @@ export function weeklySummary(workspace, date) {
   const [block, count] = ranked[0]
   const enough = observations.length >= 5 && distinctDays >= 3
   const activityIds = new Set(workspace.activities.map(row => row.id))
-  const sessionIds = new Set(workspace.sessions.map(row => row.id))
+  const sessionIds = new Set(workspace.sessions.filter(row => !hasPendingReview(row)).map(row => row.id))
   if (workspace.timer) sessionIds.add(workspace.timer.id)
   const focusByMethod = new Map()
   for (const row of sessions) {
@@ -129,7 +132,7 @@ export function weeklySummary(workspace, date) {
     linkedActivities: observations.filter(row => row.activityId && activityIds.has(row.activityId)).length,
     linkedSessions: observations.filter(row => row.sessionId && sessionIds.has(row.sessionId)).length,
     focusWithActivity: sessions.filter(row => row.activityId && activityIds.has(row.activityId)).length,
-    energyContext: energyContext(sessions, observations),
+    energyContext: energyContext(sessions, observations, allSessions.length - sessions.length),
     pattern: enough && count > ranked[1][1] ? { block, count } : null,
     enough,
   }

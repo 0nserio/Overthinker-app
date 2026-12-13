@@ -48,7 +48,7 @@ export default function WeeklyReflection({ summary }) {
       </div>
       <SectionCard title="Energy and focus duration">
         <p className="card-description">{ratedSessions} of {eligibleSessions} eligible focus sessions had an energy check-in during the session. Each session uses its latest rating recorded this week.</p>
-        {pendingReview > 0 && <p className="card-description">{pendingReview} {pendingReview === 1 ? 'long session is' : 'long sessions are'} awaiting review and excluded from this comparison.</p>}
+        {pendingReview > 0 && <p className="card-description"><a className="text-link" href="#focus">{pendingReview} {pendingReview === 1 ? 'long session is' : 'long sessions are'} awaiting review</a>. Focus totals and comparisons omit those sessions.</p>}
         {comparisons.length > 0 ? <>
           <p className="card-description">Median recorded focus duration per rating. These figures describe this week’s sessions.</p>
           <ul className="summary-list">{comparisons.map(({ rating, count, medianMs }) => (

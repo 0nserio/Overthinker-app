@@ -7,7 +7,8 @@ import { WORKSPACE_SCHEMA_V1, WorkspaceDatabase } from '../src/data/database.js'
 import { emptyWorkspace, STORAGE_KEY } from '../src/data/workspaceModel.js'
 import { WorkspaceRepository } from '../src/services/workspace.js'
 import { newActivity } from '../src/utils/activities.js'
-import { weeklySummary } from '../src/utils/reflection.js'
+import { reviewLongSession } from '../src/utils/focusSessions.js'
+import { dailySummary, weeklySummary } from '../src/utils/reflection.js'
 import { MINUTE, startTimer, transitionTimer } from '../src/utils/timer.js'
 
 function fixture(t, raw = null) {
@@ -162,6 +163,61 @@ test('validation rejects unusable formats and ignores extra imported fields', ()
   assert.throws(() => parseBackup(JSON.stringify(backup)), /activities/)
 })
 
+test('restore rejects inconsistent timer modes, elapsed time and event timestamps before replacing records', async t => {
+  const { repository } = fixture(t)
+  const kept = newActivity(date, 'Keep this')
+  await repository.update(data => ({ ...data, activities: [kept] }))
+  const running = startTimer(emptyWorkspace(), timestamp)
+  const badBackups = [
+    { ...running, timerMode: 'break' },
+    { ...running, timer: { ...running.timer, runningSince: timestamp + MINUTE } },
+    { ...running, timer: { ...running.timer, elapsedMs: MINUTE } },
+    { ...running, timer: { ...running.timer, durationMs: null } },
+    { ...running, sessionEvents: [{ id: crypto.randomUUID(), sessionId: running.timer.id, type: 'paused', timestamp: timestamp - 1 }] },
+  ]
+  const flow = startTimer({ ...emptyWorkspace(), preferences: { ...running.preferences, focusStrategy: 'flowtime' } }, timestamp)
+  const offered = transitionTimer(flow, flow.timer, 'finish', timestamp + 10 * MINUTE)
+  badBackups.push({ ...offered, timerMode: 'focus' }, {
+    ...offered, sessions: [{ ...offered.sessions[0], elapsedMs: 11 * MINUTE }],
+  })
+  for (const data of badBackups) {
+    await assert.rejects(repository.restore(JSON.stringify(makeBackup(data)), true), /invalid|out of order/)
+    assert.deepEqual((await repository.load()).activities, [kept])
+  }
+  const paused = transitionTimer(running, running.timer, 'pause', timestamp + MINUTE)
+  assert.equal(parseBackup(JSON.stringify(makeBackup(paused))).timer.elapsedMs, MINUTE)
+})
+
+test('a long session can be corrected or deleted atomically without deleting its check-ins', async t => {
+  const { repository, db } = fixture(t)
+  const other = new WorkspaceRepository(db, () => null)
+  await repository.update(data => ({ ...data, preferences: { ...data.preferences, focusStrategy: 'flowtime' } }))
+  await repository.update(data => startTimer(data, timestamp))
+  const timer = (await repository.load()).timer
+  await repository.update(data => ({ ...data, observations: [{
+    id: crypto.randomUUID(), tag: 'Calm', timestamp, createdAt: timestamp, updatedAt: timestamp, activityId: null, sessionId: timer.id,
+  }] }))
+  await repository.update(data => transitionTimer(data, timer, 'finish', timestamp + 181 * MINUTE))
+  const original = await repository.load()
+  const session = original.sessions[0]
+  assert.equal(dailySummary(original, date).focusMs, 0)
+  assert.equal(weeklySummary(original, date).focusMs, 0)
+  assert.equal((await repository.update(data => reviewLongSession(data, session, 50 * MINUTE))).status, 'applied')
+  assert.equal((await other.update(data => reviewLongSession(data, session, null))).status, 'unchanged')
+  const corrected = await other.load()
+  assert.equal(dailySummary(corrected, date).focusMs, 50 * MINUTE)
+  assert.equal(weeklySummary(corrected, date).focusMs, 50 * MINUTE)
+  assert.equal(corrected.breakOffer.minutes, 10)
+  assert.equal(parseBackup(JSON.stringify(makeBackup(corrected))).sessions[0].originalElapsedMs, 181 * MINUTE)
+  await other.update(data => reviewLongSession(data, corrected.sessions[0], null))
+  const deleted = await repository.load()
+  assert.equal(deleted.sessions.length, 0)
+  assert.equal(deleted.sessionEvents.length, 0)
+  assert.equal(deleted.breakOffer, null)
+  assert.equal(deleted.observations.length, 1)
+  assert.equal(deleted.observations[0].sessionId, null)
+})
+
 test('weekly summary counts evidence and only offers a pattern with enough days', () => {
   const data = emptyWorkspace()
   data.activities = [{ ...newActivity(date, 'Plan'), category: 'Work', completedAt: timestamp }]
@@ -217,9 +273,10 @@ test('weekly context uses linked records, the latest in-session rating, and samp
   const week = weeklySummary(data, date)
   assert.equal(week.ratedCheckIns, 10)
   assert.equal(week.linkedActivities, 1)
-  assert.equal(week.linkedSessions, 9)
+  assert.equal(week.linkedSessions, 8)
   assert.equal(week.focusWithActivity, 1)
-  assert.equal(week.focusMs, 450 * MINUTE)
+  assert.equal(week.focusMs, 210 * MINUTE)
+  assert.equal(week.sessions.length, 6)
   assert.deepEqual(week.focusByMethod.get('open'), { count: 3, elapsedMs: 60 * MINUTE })
   assert.deepEqual(week.energyContext, {
     ratedSessions: 6, eligibleSessions: 6, pendingReview: 1,
@@ -271,7 +328,12 @@ test('a V1 backup and old IndexedDB timer keep remaining time and identity', asy
   assert.equal(imported.timer.runningSince, timestamp + 6 * MINUTE)
   assert.equal(imported.timer.elapsedMs, 5 * MINUTE)
   await db.table('settings').put({ key: 'workspace', preferences: legacy.preferences, timerMode: 'focus', timer })
-  assert.deepEqual((await repository.load()).timer.runningSince, imported.timer.runningSince)
+  assert.equal((await repository.load()).timer.runningSince, imported.timer.runningSince)
+  oldBackup.workspace.timer = { ...timer, endsAt: null }
+  const paused = parseBackup(JSON.stringify(oldBackup)).timer
+  assert.equal(paused.id, timer.id)
+  assert.equal(paused.runningSince, null)
+  assert.equal(paused.elapsedMs, 5 * MINUTE)
 })
 
 test('a natural completion yields one alert receipt and manual completion yields none', async t => {

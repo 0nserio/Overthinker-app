@@ -1,10 +1,13 @@
+import { useState } from 'react'
 import { History } from 'lucide-react'
 import FocusTimer from '../components/FocusTimer.jsx'
 import { BrainDump } from '../components/ThoughtCapture.jsx'
 import SessionThoughts from '../components/SessionThoughts.jsx'
+import SessionReview from '../components/SessionReview.jsx'
 import SectionCard from '../components/SectionCard.jsx'
 import { checkInLabel } from '../utils/checkIns.js'
 import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
+import { hasPendingReview } from '../utils/focusSessions.js'
 import { formatDuration, STRATEGY_LABELS } from '../utils/timer.js'
 
 function buildTimeline(sessions) {
@@ -19,6 +22,8 @@ function buildTimeline(sessions) {
 }
 
 export default function Focus({ data, update, updatePreferences, runTimer }) {
+  const [reviewing, setReviewing] = useState(null)
+  const [status, setStatus] = useState('')
   const groups = buildTimeline(data.sessions)
   const activities = new Map(data.activities.map(activity => [activity.id, activity]))
   const checkIns = new Map()
@@ -37,6 +42,7 @@ export default function Focus({ data, update, updatePreferences, runTimer }) {
           <BrainDump update={update} />
         </div>
         <SectionCard icon={History} title="Session timeline">
+          {status && <p role="status" className="check-in-status">{status}</p>}
           {!groups.length && <p className="section-empty">Your sessions will appear here after you finish or stop a timer.</p>}
           {groups.map(([day, sessions]) => (
             <section key={day} className="timeline-day">
@@ -52,12 +58,9 @@ export default function Focus({ data, update, updatePreferences, runTimer }) {
                         <span>{formatTimestamp(session.endedAt)} · {session.status === 'completed' ? 'Completed' : session.status === 'reset' ? 'Reset' : 'Stopped'}</span>
                         {session.strategy && session.strategy !== 'pomodoro' && <span>{STRATEGY_LABELS[session.strategy]}</span>}
                         {activity && <span>{activity.title}</span>}
-                        {session.needsReview && (session.reviewedAt ? <span>Long session reviewed</span> :
-                          <button className="text-link self-start" type="button" onClick={() => update(current => {
-                            const row = current.sessions.find(item => item.id === session.id)
-                            if (!row?.needsReview || row.reviewedAt) return current
-                            return { ...current, sessions: current.sessions.map(item => item === row ? { ...item, reviewedAt: Date.now() } : item) }
-                          })}>Mark long session reviewed</button>)}
+                        {session.needsReview && <button className="text-link self-start" type="button" onClick={() => setReviewing(session)}>
+                          {hasPendingReview(session) ? 'Review long session' : 'Edit reviewed session'}
+                        </button>}
                         {observations && <span>{observations.map(checkInLabel).join(', ')}</span>}
                       </div>
                       <span className="session-duration">{formatDuration(session.elapsedMs)}</span>
@@ -69,6 +72,8 @@ export default function Focus({ data, update, updatePreferences, runTimer }) {
           ))}
         </SectionCard>
       </div>
+      {reviewing && <SessionReview session={reviewing} update={update} onClose={() => setReviewing(null)}
+        onSaved={message => { setStatus(message); setReviewing(null) }} />}
     </div>
   )
 }

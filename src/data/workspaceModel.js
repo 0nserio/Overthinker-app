@@ -96,17 +96,34 @@ function validTimer(timer) {
     isLink(timer.activityId) && isNumber(timer.startedAt) && isTimestamp(timer.runningSince) &&
     optional(timer.strategy, validStrategy) && optional(timer.needsReview, isBoolean) &&
     (timer.durationMs === null ? timer.mode === 'focus' && ['open', 'flowtime'].includes(timer.strategy)
-      : isNumber(timer.durationMs) && timer.durationMs >= MINUTE && timer.durationMs <= 180 * MINUTE) &&
+      : isNumber(timer.durationMs) && timer.durationMs >= MINUTE && timer.durationMs <= 180 * MINUTE &&
+        (timer.mode === 'focus' ? timer.strategy !== 'open' && timer.strategy !== 'flowtime' : timer.strategy !== 'open')) &&
     isNumber(timer.elapsedMs) && timer.elapsedMs >= 0 && (timer.durationMs === null || timer.elapsedMs <= timer.durationMs) &&
     Number.isSafeInteger(timer.revision) && timer.revision >= 0)
 }
 
+export function timerChangedAt(timer) {
+  // Older format 2 exports may have a null change time for a migrated timer.
+  return timer.changedAt ?? timer.runningSince ?? timer.startedAt + timer.elapsedMs
+}
+
+function validTimerTimeline(timer) {
+  if (!timer) return true
+  const changedAt = timerChangedAt(timer)
+  return isNumber(changedAt) && (timer.changedAt != null || timer.strategy === undefined) &&
+    timer.elapsedMs <= changedAt - timer.startedAt &&
+    (timer.runningSince === null || (timer.runningSince === changedAt && timer.elapsedMs < (timer.durationMs ?? Infinity)))
+}
+
 export function normalizeTimer(timer) {
   if (!timer || Object.hasOwn(timer, 'runningSince') || !validLegacyTimer(timer)) return timer
+  const runningSince = timer.endsAt === null ? null : timer.endsAt - timer.remainingMs
+  const elapsedMs = timer.durationMs - timer.remainingMs
   return {
     ...timer,
-    runningSince: timer.endsAt === null ? null : timer.endsAt - timer.remainingMs,
-    elapsedMs: timer.durationMs - timer.remainingMs,
+    runningSince,
+    changedAt: runningSince ?? Math.max(timer.startedAt + elapsedMs, timer.changedAt ?? timer.startedAt),
+    elapsedMs,
     revision: 0,
   }
 }
@@ -152,7 +169,7 @@ const shapes = {
   activities: ['id', 'title', 'date', 'start', 'end', 'category', 'tags', 'completedAt', 'createdAt', 'updatedAt'],
   notes: ['id', 'title', 'body', 'createdAt', 'updatedAt', 'activityId', 'sessionId'],
   observations: ['id', 'tag', 'energy', 'timestamp', 'activityId', 'sessionId', 'createdAt', 'updatedAt'],
-  sessions: ['id', 'mode', 'activityId', 'startedAt', 'endedAt', 'elapsedMs', 'status', 'strategy', 'completion', 'needsReview', 'reviewedAt'],
+  sessions: ['id', 'mode', 'activityId', 'startedAt', 'endedAt', 'elapsedMs', 'status', 'strategy', 'completion', 'needsReview', 'reviewedAt', 'originalElapsedMs'],
   sessionEvents: ['id', 'sessionId', 'type', 'timestamp'],
   tags: ['id', 'label', 'nameKey', 'createdAt'],
   reflections: ['id', 'date', 'text', 'createdAt', 'updatedAt'],
@@ -175,6 +192,7 @@ const checks = {
   sessions: row => validSession(row) && uuidLink(row.activityId) && row.endedAt >= row.startedAt &&
     optional(row.strategy, validStrategy) && optional(row.completion, value => value === null || value === 'deadline' || value === 'manual') &&
     optional(row.needsReview, isBoolean) && optional(row.reviewedAt, isNumber) &&
+    optional(row.originalElapsedMs, value => isNumber(value) && value >= row.elapsedMs && row.needsReview === true && row.reviewedAt != null) &&
     (row.mode === 'focus' && ['open', 'flowtime'].includes(row.strategy) || row.elapsedMs <= 180 * MINUTE),
   sessionEvents: row => isUuid(row.sessionId) && isNumber(row.timestamp) &&
     ['started', 'paused', 'resumed', 'completed', 'stopped', 'reset'].includes(row.type),
@@ -202,8 +220,9 @@ export function validSettings(data) {
     validMinutes(preferences.flowMin, 1) && validMinutes(preferences.flowMax, preferences.flowMin) &&
     isBoolean(preferences.completionSound) && isBoolean(preferences.completionNotification) &&
     uuidLink(preferences.focusActivityId) && validMode(data.timerMode) && validTimer(data.timer) &&
-    validOffer(data.breakOffer) && (!data.timer || (data.breakOffer === null &&
-      isUuid(data.timer.id) && uuidLink(data.timer.activityId) && isTimestamp(data.timer.changedAt)))
+    validOffer(data.breakOffer) && (!data.breakOffer || data.timerMode === 'break') &&
+    (!data.timer || (data.breakOffer === null && data.timer.mode === data.timerMode &&
+      isUuid(data.timer.id) && uuidLink(data.timer.activityId) && isTimestamp(data.timer.changedAt) && validTimerTimeline(data.timer)))
 }
 
 function stableIds() {
@@ -244,7 +263,7 @@ export function migrateLegacy(data) {
       ...row, id: crypto.randomUUID(), createdAt: null,
     })),
     tags: [...tags.values()],
-    timer: data.timer && pickRecord('timer', links({ ...normalizeTimer(data.timer), changedAt: null })),
+    timer: data.timer && pickRecord('timer', links(normalizeTimer(data.timer))),
     timerMode: data.timerMode,
     preferences: pickRecord('preferences', { ...normalizePreferences(data.preferences), focusActivityId: id(data.preferences.focusActivityId) }),
   }
