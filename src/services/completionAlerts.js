@@ -36,12 +36,18 @@ async function deliverNotification(receipt, claim) {
   const Notification = globalThis.Notification
   if (!receipt.notification || receipt.claimed.notification || Notification?.permission !== 'granted') return
   const registration = await navigator.serviceWorker?.getRegistration()
-  const show = registration?.active && typeof registration.showNotification === 'function'
-    ? (title, options) => registration.showNotification(title, options)
-    : typeof Notification === 'function' ? (title, options) => new Notification(title, options) : null
-  if (!show || !await claim(receipt.id, 'notification')) return
+  const useWorker = registration?.active && typeof registration.showNotification === 'function'
+  if ((!useWorker && typeof Notification !== 'function') || !await claim(receipt.id, 'notification')) return
   const options = { body: 'Your timer finished.', tag: `overthinker-timer-${receipt.id}` }
-  await show('Overthinker', options)
+  if (useWorker) {
+    await registration.showNotification('Overthinker', options)
+  } else {
+    const notification = new Notification('Overthinker', options)
+    notification.addEventListener?.('click', () => {
+      window.focus()
+      notification.close()
+    })
+  }
 }
 
 export async function deliverCompletionAlerts(receipt, claim) {

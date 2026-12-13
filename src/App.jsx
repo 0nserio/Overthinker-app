@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ActivityEditor from './components/ActivityEditor.jsx'
+import AppUpdateNotice from './components/AppUpdateNotice.jsx'
 import { thoughtTitle } from './utils/thoughts.js'
 import WorkspaceShell, { WORKSPACES } from './components/WorkspaceShell.jsx'
 import { useClock, useTimerCompletion } from './hooks/useClock.js'
@@ -106,6 +107,7 @@ export default function App() {
 
   return (
     <WorkspaceShell page={page} section={inLibrary ? 'Library' : undefined} preferences={data.preferences} updatePreferences={updatePreferences} dark={dark} error={error || migrationWarning}>
+      <AppUpdateNotice hasReflectionDrafts={hasReflectionDrafts} />
       <div className="completion-notice" role="status">
         {!data.timer && notice && notice.id !== dismissedCompletion && (
           <div className="notice data-actions motion-feedback">
