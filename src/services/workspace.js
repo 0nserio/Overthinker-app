@@ -2,9 +2,11 @@ import { liveQuery } from 'dexie'
 import { mergeWorkspace, parseBackup, validateWorkspace } from '../data/backup.js'
 import { Repository, WorkspaceDatabase } from '../data/database.js'
 import { COLLECTIONS, emptyWorkspace, migrateLegacy, normalizePreferences, normalizeTimer, STORAGE_KEY, tagKey } from '../data/workspaceModel.js'
+import { COMPLETION_ALERT_MAX_AGE, COMPLETION_ALERT_PREFERENCES } from './completionAlerts.js'
 
 const STATE_KEY = 'workspace'
 const MIGRATION_KEY = 'legacy-v1'
+const COMPLETION_KEY = 'timer-completion'
 
 function loggedEvent(before, next) {
   const previous = before.timer
@@ -128,6 +130,25 @@ export class WorkspaceRepository {
     return () => subscription.unsubscribe()
   }
 
+  subscribeCompletion(listener, onError) {
+    const subscription = liveQuery(() => this.settings.get(COMPLETION_KEY)).subscribe({ next: listener, error: onError })
+    return () => subscription.unsubscribe()
+  }
+
+  claimCompletionAlert(id, channel, now = Date.now()) {
+    const preference = COMPLETION_ALERT_PREFERENCES[channel]
+    if (!Object.hasOwn(COMPLETION_ALERT_PREFERENCES, channel)) return false
+    return this.db.transaction('rw', this.settings, async () => {
+      const completion = await this.settings.get(COMPLETION_KEY)
+      if (completion?.id !== id || !completion[channel] || completion.claimed[channel] ||
+        now < completion.endedAt || now - completion.endedAt > COMPLETION_ALERT_MAX_AGE) return false
+      const settings = await this.settings.get(STATE_KEY)
+      if (!settings?.preferences[preference]) return false
+      await this.settings.put({ ...completion, claimed: { ...completion.claimed, [channel]: true } })
+      return true
+    })
+  }
+
   async update(change) {
     await this.initialize()
     try {
@@ -150,10 +171,14 @@ export class WorkspaceRepository {
         const completed = event?.type === 'completed' && next.sessions.find(session =>
           session.id === event.sessionId && session.completion === 'deadline'
         )
-        return { status: 'applied', event, completion: completed ? {
+        const completion = completed ? {
           id: completed.id, mode: completed.mode, endedAt: completed.endedAt,
           sound: next.preferences.completionSound, notification: next.preferences.completionNotification,
-        } : null }
+        } : null
+        if (completion?.sound || completion?.notification) {
+          await this.settings.put({ key: COMPLETION_KEY, ...completion, claimed: {} })
+        }
+        return { status: 'applied', event, completion }
       })
     } catch (error) {
       throw describeStorageError(error)
@@ -170,6 +195,7 @@ export class WorkspaceRepository {
           ? { next: restored, added: Object.keys(COLLECTIONS).reduce((sum, key) => sum + restored[key].length, 0) }
           : mergeWorkspace(workspace, restored, hasSettings)
         await this.write(workspace, next, true)
+        if (replace) await this.settings.delete(COMPLETION_KEY)
         return added
       })
     } catch (error) {
@@ -187,6 +213,7 @@ export class WorkspaceRepository {
     await this.db.transaction('rw', this.db.tables, async () => {
       await Promise.all(Object.values(this.collections).map(repository => repository.table.clear()))
       await this.settings.delete(STATE_KEY)
+      await this.settings.delete(COMPLETION_KEY)
       await this.settings.put({ key: MIGRATION_KEY, done: true })
     })
   }

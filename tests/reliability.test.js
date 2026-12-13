@@ -5,6 +5,7 @@ import { WorkspaceDatabase } from '../src/data/database.js'
 import { WorkspaceRepository } from '../src/services/workspace.js'
 import { addCheckIn, changeCheckIn, restoreCheckIn } from '../src/utils/checkIns.js'
 import { saveReflection } from '../src/utils/reflection.js'
+import { MINUTE, startTimer, transitionTimer } from '../src/utils/timer.js'
 
 const date = '2026-12-12'
 const now = new Date(2026, 11, 12, 10).getTime()
@@ -45,4 +46,38 @@ test('historical check-in deletion guards stale revisions and undo restores the 
   const restored = (await second.load()).observations[0]
   assert.deepEqual(restored, { ...current, updatedAt: current.updatedAt + 1 })
   assert.equal((await second.update(data => changeCheckIn(data, current, () => null))).status, 'unchanged')
+})
+
+test('a passive tab can complete the timer and either tab can claim each alert channel only once', async t => {
+  const [first, second] = twoTabs(t)
+  await first.update(data => ({
+    ...data, preferences: { ...data.preferences, focusMinutes: 1, completionSound: true, completionNotification: true },
+  }))
+  await first.update(data => startTimer(data, now))
+  const timer = (await first.load()).timer
+  await second.update(data => transitionTimer(data, timer, 'expire', now + MINUTE))
+  const receipt = await new Promise((resolve, reject) => {
+    const unsubscribe = first.subscribeCompletion(record => { unsubscribe(); resolve(record) }, reject)
+  })
+  assert.equal(receipt.id, timer.id)
+  assert.equal(await first.claimCompletionAlert(timer.id, 'sound', now + MINUTE), true)
+  assert.equal(await second.claimCompletionAlert(timer.id, 'sound', now + MINUTE), false)
+  const notifications = await Promise.all([first, second].map(repo => repo.claimCompletionAlert(timer.id, 'notification', now + MINUTE)))
+  assert.deepEqual(notifications.sort(), [false, true])
+  assert.equal((await second.load()).sessions.length, 1)
+})
+
+test('completion claims expire and respect alert preferences changed after completion', async t => {
+  const [first, second] = twoTabs(t)
+  await first.update(data => ({
+    ...data, preferences: { ...data.preferences, focusMinutes: 1, completionSound: true, completionNotification: true },
+  }))
+  await first.update(data => startTimer(data, now))
+  const timer = (await first.load()).timer
+  await first.update(data => transitionTimer(data, timer, 'expire', now + MINUTE))
+  assert.equal(await second.claimCompletionAlert(timer.id, 'notification', now + 2 * MINUTE + 1), false)
+  await second.update(data => ({ ...data, preferences: { ...data.preferences, completionSound: false } }))
+  assert.equal(await first.claimCompletionAlert(timer.id, 'sound', now + MINUTE), false)
+  await second.erase()
+  assert.equal(await first.claimCompletionAlert(timer.id, 'notification', now + MINUTE), false)
 })

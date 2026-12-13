@@ -1,13 +1,15 @@
-const FRESH_ALERT_MS = 60_000
+export const COMPLETION_ALERT_MAX_AGE = 60_000
+export const COMPLETION_ALERT_PREFERENCES = { sound: 'completionSound', notification: 'completionNotification' }
 let audioContext
 
-export function unlockCompletionSound() {
-  if (!globalThis.AudioContext) return
+export async function unlockCompletionSound() {
+  if (!globalThis.AudioContext) return false
   try {
     audioContext ??= new AudioContext()
-    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {})
+    if (audioContext.state === 'suspended' || audioContext.state === 'interrupted') await audioContext.resume()
+    return audioContext.state === 'running'
   } catch {
-    // The in-app status remains available when audio is blocked.
+    return false
   }
 }
 
@@ -25,22 +27,25 @@ function playSound() {
   tone.stop(now + 0.3)
 }
 
-export async function deliverCompletionAlert(receipt, now = Date.now()) {
-  if (now - receipt.endedAt > FRESH_ALERT_MS) return
-  if (receipt.sound) {
-    try { playSound() } catch { /* The browser may suspend audio. */ }
-  }
-  if (!receipt.notification || globalThis.Notification?.permission !== 'granted') return
+async function deliverSound(receipt, claim) {
+  if (!receipt.sound || receipt.claimed.sound || audioContext?.state !== 'running') return
+  if (await claim(receipt.id, 'sound')) playSound()
+}
 
+async function deliverNotification(receipt, claim) {
+  const Notification = globalThis.Notification
+  if (!receipt.notification || receipt.claimed.notification || Notification?.permission !== 'granted') return
+  const registration = await navigator.serviceWorker?.getRegistration()
+  const show = registration?.active && typeof registration.showNotification === 'function'
+    ? (title, options) => registration.showNotification(title, options)
+    : typeof Notification === 'function' ? (title, options) => new Notification(title, options) : null
+  if (!show || !await claim(receipt.id, 'notification')) return
   const options = { body: 'Your timer finished.', tag: `overthinker-timer-${receipt.id}` }
-  try {
-    const registration = await navigator.serviceWorker?.getRegistration()
-    if (registration?.active && registration.showNotification) {
-      await registration.showNotification('Overthinker', options)
-    } else {
-      new Notification('Overthinker', options)
-    }
-  } catch {
-    // The browser may restrict notifications, particularly on mobile.
-  }
+  await show('Overthinker', options)
+}
+
+export async function deliverCompletionAlerts(receipt, claim) {
+  if (!receipt || Date.now() - receipt.endedAt > COMPLETION_ALERT_MAX_AGE) return
+  // A browser may interrupt either channel. The in-app completion notice is independent.
+  await Promise.allSettled([deliverSound(receipt, claim), deliverNotification(receipt, claim)])
 }

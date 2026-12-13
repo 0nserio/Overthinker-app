@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { deliverCompletionAlert } from './services/completionAlerts.js'
 import ActivityEditor from './components/ActivityEditor.jsx'
 import { thoughtTitle } from './utils/thoughts.js'
 import WorkspaceShell, { WORKSPACES } from './components/WorkspaceShell.jsx'
 import { useClock, useTimerCompletion } from './hooks/useClock.js'
+import { useCompletionAlerts } from './hooks/useCompletionAlerts.js'
 import { useTheme } from './hooks/useTheme.js'
 import { useWorkspace } from './hooks/useWorkspace.js'
 import Calendar from './pages/Calendar.jsx'
@@ -36,16 +36,14 @@ export default function App() {
   const [dismissedCompletion, setDismissedCompletion] = useState(null)
   const runTimer = useCallback(async change => {
     const result = await commit(change)
-    if (result.completion) {
-      setCompletion(result.completion)
-      deliverCompletionAlert(result.completion)
-    }
+    if (result.completion) setCompletion(result.completion)
     return result
   }, [commit])
   const now = new Date(useClock(30_000))
   const today = dateKey(now)
   const dark = useTheme(data.preferences.theme)
   useTimerCompletion(data.timer, runTimer)
+  useCompletionAlerts(service, data.preferences.completionSound, data.preferences.completionNotification)
   const recentDeadline = useMemo(() => data.sessions.reduce((latest, session) =>
     session.completion === 'deadline' && (!latest || session.endedAt > latest.endedAt) ? session : latest, null), [data.sessions])
   const notice = completion && completion.id === recentDeadline?.id ? completion

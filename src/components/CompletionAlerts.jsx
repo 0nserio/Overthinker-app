@@ -44,7 +44,7 @@ export default function CompletionAlerts({ preferences, updatePreferences }) {
             onChange={event => setNotifications(event.target.checked)} />
           Send a browser notification
         </label>
-        <p className="muted">Alerts depend on browser permissions and whether the app can run in the background.</p>
+        <p className="muted">After opening or reloading Overthinker, click, tap, or press a key in the app to enable sound. Your browser can pause sound and notifications when the app is suspended or closed.</p>
         <p className="check-in-status" role="status">{message}</p>
       </div>
     </SectionCard>
