@@ -20,6 +20,13 @@ function buildTimeline(sessions) {
 
 export default function Focus({ data, update, updatePreferences, runTimer }) {
   const groups = buildTimeline(data.sessions)
+  const activities = new Map(data.activities.map(activity => [activity.id, activity]))
+  const checkIns = new Map()
+  for (const entry of data.observations) {
+    if (!entry.sessionId) continue
+    if (!checkIns.has(entry.sessionId)) checkIns.set(entry.sessionId, [])
+    checkIns.get(entry.sessionId).push(entry)
+  }
   return (
     <div className="page-stack">
       <div className="page-heading"><h1>Focus</h1></div>
@@ -36,8 +43,8 @@ export default function Focus({ data, update, updatePreferences, runTimer }) {
               <h3>{formatDate(day)}</h3>
               <ol className="timeline">
                 {sessions.map(session => {
-                  const activity = data.activities.find(item => item.id === session.activityId)
-                  const observations = data.observations.filter(entry => entry.sessionId === session.id)
+                  const activity = activities.get(session.activityId)
+                  const observations = checkIns.get(session.id)
                   return (
                     <li key={session.id}>
                       <div className="timeline-details">
@@ -51,7 +58,7 @@ export default function Focus({ data, update, updatePreferences, runTimer }) {
                             if (!row?.needsReview || row.reviewedAt) return current
                             return { ...current, sessions: current.sessions.map(item => item === row ? { ...item, reviewedAt: Date.now() } : item) }
                           })}>Mark long session reviewed</button>)}
-                        {observations.length > 0 && <span>{observations.map(checkInLabel).join(', ')}</span>}
+                        {observations && <span>{observations.map(checkInLabel).join(', ')}</span>}
                       </div>
                       <span className="session-duration">{formatDuration(session.elapsedMs)}</span>
                     </li>

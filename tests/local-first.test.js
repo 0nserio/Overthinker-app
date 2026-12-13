@@ -186,6 +186,59 @@ test('weekly summary counts evidence and only offers a pattern with enough days'
   assert.equal(weeklySummary({ ...data, observations: data.observations.slice(0, 2) }, date).pattern, null)
 })
 
+test('weekly context uses linked records, the latest in-session rating, and sample thresholds', () => {
+  const data = emptyWorkspace()
+  const time = (day, hour = 10) => new Date(2026, 11, day, hour).getTime()
+  const activity = newActivity(date, 'Plan')
+  data.activities = [activity]
+  const minutes = [10, 20, 30, 40, 50, 60, 240]
+  data.sessions = minutes.map((duration, index) => ({
+    id: `session-${index}`,
+    mode: 'focus',
+    strategy: index < 3 ? 'open' : 'flowtime',
+    activityId: index === 0 ? activity.id : 'removed',
+    startedAt: time(7 + index % 2),
+    endedAt: time(7 + index % 2) + duration * MINUTE,
+    elapsedMs: duration * MINUTE,
+    needsReview: index === 6,
+  }))
+  data.observations = data.sessions.map((row, index) => ({
+    id: `check-in-${index}`,
+    sessionId: row.id,
+    activityId: row.activityId,
+    timestamp: row.startedAt + MINUTE,
+    energy: index < 3 ? 'Steady' : 'Peak',
+  }))
+  data.observations.push(
+    { id: 'first', sessionId: 'session-0', timestamp: time(7), energy: 'Drained' },
+    { id: 'after', sessionId: 'session-0', timestamp: time(7, 22), energy: 'Peak' },
+    { id: 'unlinked', sessionId: 'missing', timestamp: time(7), energy: 'Drained' },
+  )
+  const week = weeklySummary(data, date)
+  assert.equal(week.ratedCheckIns, 10)
+  assert.equal(week.linkedActivities, 1)
+  assert.equal(week.linkedSessions, 9)
+  assert.equal(week.focusWithActivity, 1)
+  assert.equal(week.focusMs, 450 * MINUTE)
+  assert.deepEqual(week.focusByMethod.get('open'), { count: 3, elapsedMs: 60 * MINUTE })
+  assert.deepEqual(week.energyContext, {
+    ratedSessions: 6, eligibleSessions: 6, pendingReview: 1,
+    comparisons: [{ rating: 'Steady', count: 3, medianMs: 20 * MINUTE }, { rating: 'Peak', count: 3, medianMs: 50 * MINUTE }],
+  })
+
+  data.sessions[6].reviewedAt = time(9)
+  const reviewed = weeklySummary(data, date).energyContext
+  assert.equal(reviewed.ratedSessions, 7)
+  assert.deepEqual(reviewed.comparisons[1], { rating: 'Peak', count: 4, medianMs: 55 * MINUTE })
+
+  data.observations[1].timestamp = time(7)
+  data.sessions[1].startedAt = time(7)
+  assert.deepEqual(weeklySummary(data, date).energyContext.comparisons, [])
+  assert.deepEqual(weeklySummary(data, '2026-12-20').energyContext, {
+    ratedSessions: 0, eligibleSessions: 0, pendingReview: 0, comparisons: [],
+  })
+})
+
 test('publishes an initial snapshot and observes subsequent repository writes', { timeout: 3000 }, async t => {
   const { repository, db } = fixture(t)
   await repository.initialize()
