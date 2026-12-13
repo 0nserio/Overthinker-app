@@ -1,4 +1,5 @@
-import { COLLECTIONS, emptyWorkspace, normalizePreferences, normalizeTimer, pickRecord, timerChangedAt, validRecord, validSettings } from './workspaceModel.js'
+import { COLLECTIONS, emptyWorkspace, normalizePreferences, normalizeTimer, pickRecord, validRecord, validSettings } from './workspaceModel.js'
+import { timerChangedAt } from '../utils/timer.js'
 
 const BACKUP_FORMAT = 'overthinker.workspace'
 const BACKUP_VERSION = 2

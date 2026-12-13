@@ -1,6 +1,6 @@
 import { TIME_PATTERN, validateActivity } from '../utils/activities.js'
 import { isDateKey } from '../utils/dates.js'
-import { FOCUS_STRATEGIES, MINUTE } from '../utils/timer.js'
+import { FOCUS_STRATEGIES, MINUTE, timerChangedAt } from '../utils/timer.js'
 
 export const STORAGE_KEY = 'overthinker.workspace.v1'
 export const ENERGY_RATINGS = ['Drained', 'Steady', 'Peak']
@@ -102,17 +102,12 @@ function validTimer(timer) {
     Number.isSafeInteger(timer.revision) && timer.revision >= 0)
 }
 
-export function timerChangedAt(timer) {
-  // Older format 2 exports may have a null change time for a migrated timer.
-  return timer.changedAt ?? timer.runningSince ?? timer.startedAt + timer.elapsedMs
-}
-
 function validTimerTimeline(timer) {
   if (!timer) return true
   const changedAt = timerChangedAt(timer)
   return isNumber(changedAt) && (timer.changedAt != null || timer.strategy === undefined) &&
-    timer.elapsedMs <= changedAt - timer.startedAt &&
-    (timer.runningSince === null || (timer.runningSince === changedAt && timer.elapsedMs < (timer.durationMs ?? Infinity)))
+    timer.elapsedMs <= changedAt - timer.startedAt && timer.elapsedMs < (timer.durationMs ?? Infinity) &&
+    (timer.runningSince === null || timer.runningSince === changedAt)
 }
 
 export function normalizeTimer(timer) {

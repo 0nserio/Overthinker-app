@@ -172,6 +172,7 @@ test('restore rejects inconsistent timer modes, elapsed time and event timestamp
     { ...running, timerMode: 'break' },
     { ...running, timer: { ...running.timer, runningSince: timestamp + MINUTE } },
     { ...running, timer: { ...running.timer, elapsedMs: MINUTE } },
+    { ...running, timer: { ...running.timer, changedAt: timestamp + 25 * MINUTE, runningSince: null, elapsedMs: 25 * MINUTE } },
     { ...running, timer: { ...running.timer, durationMs: null } },
     { ...running, sessionEvents: [{ id: crypto.randomUUID(), sessionId: running.timer.id, type: 'paused', timestamp: timestamp - 1 }] },
   ]
@@ -186,6 +187,15 @@ test('restore rejects inconsistent timer modes, elapsed time and event timestamp
   }
   const paused = transitionTimer(running, running.timer, 'pause', timestamp + MINUTE)
   assert.equal(parseBackup(JSON.stringify(makeBackup(paused))).timer.elapsedMs, MINUTE)
+})
+
+test('stopping a migrated timer after a clock rollback preserves valid session chronology', () => {
+  const running = startTimer(emptyWorkspace(), timestamp)
+  const timer = { ...running.timer, strategy: undefined, changedAt: null, runningSince: timestamp + 4 * MINUTE, elapsedMs: MINUTE }
+  const imported = parseBackup(JSON.stringify(makeBackup({ ...running, timer })))
+  const stopped = transitionTimer(imported, imported.timer, 'stop', timestamp - MINUTE)
+  assert.equal(stopped.sessions[0].endedAt, timer.runningSince)
+  assert.equal(parseBackup(JSON.stringify(makeBackup(stopped))).sessions[0].elapsedMs, MINUTE)
 })
 
 test('a long session can be corrected or deleted atomically without deleting its check-ins', async t => {

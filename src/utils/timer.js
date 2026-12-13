@@ -37,6 +37,11 @@ export function timerDeadline(timer) {
   return timer.runningSince + timer.durationMs - timer.elapsedMs
 }
 
+export function timerChangedAt(timer) {
+  // Older format 2 exports may have a null change time for a migrated timer.
+  return timer.changedAt ?? timer.runningSince ?? timer.startedAt + timer.elapsedMs
+}
+
 export function startTimer(workspace, now = Date.now(), id = crypto.randomUUID()) {
   if (workspace.timer) return workspace
   const { timerMode, preferences } = workspace
@@ -76,7 +81,7 @@ export function chooseFlowBreak(workspace, sessionId, minutes, now = Date.now(),
 function finishTimer(workspace, timer, now, action, due) {
   const expired = due !== null && now >= due
   const completed = expired || action === 'finish'
-  const endedAt = Math.max(timer.startedAt, timer.changedAt ?? timer.startedAt, expired ? due : now)
+  const endedAt = Math.max(timerChangedAt(timer), expired ? due : now)
   const session = {
     id: timer.id,
     mode: timer.mode,
@@ -115,7 +120,7 @@ export function transitionTimer(workspace, expected, action, now = Date.now()) {
   if (action === 'stop' || action === 'reset' || (action === 'finish' && timer.durationMs === null)) return finishTimer(workspace, timer, now, action, due)
   if ((action !== 'pause' || !running) && (action !== 'resume' || running)) return workspace
   if (dueNow) return finishTimer(workspace, timer, now, action, due)
-  const changedAt = Math.max(now, timer.changedAt ?? timer.runningSince ?? timer.startedAt + timer.elapsedMs)
+  const changedAt = Math.max(now, timerChangedAt(timer))
   return {
     ...workspace,
     timer: {
