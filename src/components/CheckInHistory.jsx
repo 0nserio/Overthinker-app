@@ -1,0 +1,133 @@
+import { useState } from 'react'
+import { Pencil, Radio } from 'lucide-react'
+import { MENTAL_STATES } from '../data/workspaceModel.js'
+import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
+import Modal, { dismissModal } from './Modal.jsx'
+import SectionCard from './SectionCard.jsx'
+
+function dateTimeInput(timestamp) {
+  const date = new Date(timestamp)
+  const pad = value => String(value).padStart(2, '0')
+  return `${dateKey(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function sessionName(session) {
+  return `${session.mode === 'focus' ? 'Focus' : 'Break'} · ${formatDate(dateKey(new Date(session.startedAt)), { month: 'short', day: 'numeric' })}, ${formatTimestamp(session.startedAt)}`
+}
+
+function CheckInEditor({ entry, data, update, onSaved, onClose }) {
+  const [tag, setTag] = useState(entry.tag)
+  const [when, setWhen] = useState(dateTimeInput(entry.timestamp))
+  const [activityId, setActivityId] = useState(entry.activityId ?? '')
+  const [sessionId, setSessionId] = useState(entry.sessionId ?? '')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const tags = [...new Set([...MENTAL_STATES, ...data.customTags, entry.tag])]
+  const sessions = data.timer ? [data.timer, ...data.sessions] : data.sessions
+
+  async function save(event) {
+    event.preventDefault()
+    if (pending) return
+    const timestamp = when === dateTimeInput(entry.timestamp) ? entry.timestamp : new Date(when).getTime()
+    if (!Number.isFinite(timestamp)) {
+      setError('Choose a valid date and time.')
+      return
+    }
+    setPending(true)
+    let changed
+    const saved = await update(data => ({
+      ...data,
+      observations: data.observations.map(row => {
+        if (row.id !== entry.id || row.updatedAt !== entry.updatedAt) return row
+        changed = { ...row, tag, timestamp, activityId: activityId || null, sessionId: sessionId || null, updatedAt: Date.now() }
+        return changed
+      }),
+    }))
+    if (saved && changed) onSaved(entry, changed)
+    else {
+      setPending(false)
+      setError(saved ? 'This check-in changed in another tab. Reopen it to edit the latest version.' : 'The check-in could not be saved.')
+    }
+  }
+
+  return (
+    <Modal title="Edit check-in" onClose={onClose}>
+      <form className="form-stack" onSubmit={save}>
+        <div className="field-grid">
+          <label>Tag<select aria-label="Tag" value={tag} onChange={event => setTag(event.target.value)}>{tags.map(item => <option key={item}>{item}</option>)}</select></label>
+          <label>Recorded at<input type="datetime-local" value={when} onChange={event => setWhen(event.target.value)} required /></label>
+          <label>Activity<select aria-label="Activity" value={activityId} onChange={event => setActivityId(event.target.value)}>
+            <option value="">No activity</option>
+            {activityId && !data.activities.some(row => row.id === activityId) && <option value={activityId}>Removed activity</option>}
+            {data.activities.map(activity => <option key={activity.id} value={activity.id}>{activity.title}</option>)}
+          </select></label>
+          <label>Session<select aria-label="Session" value={sessionId} onChange={event => setSessionId(event.target.value)}>
+            <option value="">No session</option>
+            {sessionId && !sessions.some(row => row.id === sessionId) && <option value={sessionId}>Unavailable session</option>}
+            {sessions.map(session => <option key={session.id} value={session.id}>{sessionName(session)}</option>)}
+          </select></label>
+        </div>
+        {error && <p role="alert" className="form-message">{error}</p>}
+        <div className="modal-actions">
+          <button className="button" type="button" onClick={dismissModal}>Cancel</button>
+          <button className="button button-primary" type="submit" disabled={pending}>Save check-in</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export default function CheckInHistory({ entries, data, update }) {
+  const [editing, setEditing] = useState(null)
+  const [lastEdit, setLastEdit] = useState(null)
+  const [status, setStatus] = useState('')
+  const [undoing, setUndoing] = useState(false)
+  const sessions = data.timer ? [data.timer, ...data.sessions] : data.sessions
+
+  async function undo() {
+    if (undoing) return
+    setUndoing(true)
+    let restored = false
+    const saved = await update(data => ({
+      ...data,
+      observations: data.observations.map(row => {
+        if (row.id !== lastEdit.after.id || row.updatedAt !== lastEdit.after.updatedAt) return row
+        restored = true
+        return { ...lastEdit.before, updatedAt: Date.now() }
+      }),
+    }))
+    if (saved) {
+      setLastEdit(null)
+      setStatus(restored ? 'Edit undone.' : 'The check-in was changed elsewhere.')
+    }
+    setUndoing(false)
+  }
+
+  return (
+    <SectionCard title="Recorded check-ins" icon={Radio}>
+      {!entries.length && <p className="section-empty">No check-ins were recorded in this period.</p>}
+      {Boolean(entries.length) && <ul className="summary-list">
+        {[...entries].sort((a, b) => b.timestamp - a.timestamp).map(entry => {
+          const activity = data.activities.find(item => item.id === entry.activityId)
+          const session = sessions.find(item => item.id === entry.sessionId)
+          const context = [activity?.title ?? (entry.activityId && 'Removed activity'), session ? sessionName(session) : entry.sessionId && 'Unavailable session'].filter(Boolean)
+          return (
+            <li key={entry.id}>
+              <span className="check-in-record"><strong>{entry.tag}</strong><small>
+                {formatDate(dateKey(new Date(entry.timestamp)), { month: 'short', day: 'numeric' })} · {formatTimestamp(entry.timestamp)}
+                {context.length ? ` · ${context.join(' · ')}` : ''}
+              </small></span>
+              <button className="icon-button" type="button" aria-label={`Edit ${entry.tag} check-in`} onClick={() => setEditing(entry)}><Pencil size={15} /></button>
+            </li>
+          )
+        })}
+      </ul>}
+      <div className="check-in-feedback">
+        <p role="status" className="check-in-status">{status && <span className="motion-feedback" key={status}>{status}</span>}</p>
+        {lastEdit && <button className="text-link" type="button" disabled={undoing} onClick={undo}>Undo edit</button>}
+      </div>
+      {editing && <CheckInEditor entry={editing} data={data} update={update} onClose={() => setEditing(null)}
+        onSaved={(before, after) => { setEditing(null); setLastEdit({ before, after }); setStatus('Check-in updated.') }} />}
+    </SectionCard>
+  )
+}
