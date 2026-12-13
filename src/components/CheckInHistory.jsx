@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Pencil, Radio } from 'lucide-react'
 import { MENTAL_STATES } from '../data/workspaceModel.js'
 import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
+import { changeCheckIn } from '../utils/checkIns.js'
 import Modal, { dismissModal } from './Modal.jsx'
 import SectionCard from './SectionCard.jsx'
 
@@ -35,18 +36,19 @@ function CheckInEditor({ entry, data, update, onSaved, onClose }) {
     }
     setPending(true)
     let changed
-    const saved = await update(data => ({
-      ...data,
-      observations: data.observations.map(row => {
-        if (row.id !== entry.id || row.updatedAt !== entry.updatedAt) return row
-        changed = { ...row, tag, timestamp, activityId: activityId || null, sessionId: sessionId || null, updatedAt: Date.now() }
-        return changed
-      }),
-    }))
-    if (saved && changed) onSaved(entry, changed)
+    let stale = false
+    const saved = await update(data => {
+      const next = changeCheckIn(data, entry, row => ({
+        ...row, tag, timestamp, activityId: activityId || null, sessionId: sessionId || null,
+      }))
+      stale = next === data
+      if (!stale) changed = next.observations.find(row => row.id === entry.id)
+      return next
+    })
+    if (saved) onSaved(entry, changed)
     else {
       setPending(false)
-      setError(saved ? 'This check-in changed in another tab. Reopen it to edit the latest version.' : 'The check-in could not be saved.')
+      setError(stale ? 'This check-in changed in another tab. Reopen it to edit the latest version.' : 'The check-in could not be saved.')
     }
   }
 
@@ -87,18 +89,15 @@ export default function CheckInHistory({ entries, data, update }) {
   async function undo() {
     if (undoing) return
     setUndoing(true)
-    let restored = false
-    const saved = await update(data => ({
-      ...data,
-      observations: data.observations.map(row => {
-        if (row.id !== lastEdit.after.id || row.updatedAt !== lastEdit.after.updatedAt) return row
-        restored = true
-        return { ...lastEdit.before, updatedAt: Date.now() }
-      }),
-    }))
-    if (saved) {
+    let stale = false
+    const saved = await update(data => {
+      const next = changeCheckIn(data, lastEdit.after, () => lastEdit.before)
+      stale = next === data
+      return next
+    })
+    if (saved || stale) {
       setLastEdit(null)
-      setStatus(restored ? 'Edit undone.' : 'The check-in was changed elsewhere.')
+      setStatus(saved ? 'Edit undone.' : 'The check-in was changed elsewhere.')
     }
     setUndoing(false)
   }

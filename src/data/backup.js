@@ -1,7 +1,7 @@
-import { COLLECTIONS, emptyWorkspace, pickRecord, validRecord, validSettings } from './workspaceModel.js'
+import { COLLECTIONS, emptyWorkspace, normalizeTimer, pickRecord, validRecord, validSettings } from './workspaceModel.js'
 
 const BACKUP_FORMAT = 'overthinker.workspace'
-const BACKUP_VERSION = 1
+const BACKUP_VERSION = 2
 export const MAX_BACKUP_SIZE = 32 * 1024 * 1024
 const collectionKeys = Object.keys(COLLECTIONS)
 
@@ -47,10 +47,12 @@ export function parseBackup(text) {
   } catch {
     throw new Error('Choose a valid Overthinker JSON backup.')
   }
-  if (backup?.format !== BACKUP_FORMAT || backup.version !== BACKUP_VERSION) {
+  if (backup?.format !== BACKUP_FORMAT || ![1, BACKUP_VERSION].includes(backup.version)) {
     throw new Error('This Overthinker backup format is unsupported.')
   }
-  const source = backup.workspace
+  const source = backup.version === 1 && backup.workspace
+    ? { ...backup.workspace, timer: normalizeTimer(backup.workspace.timer) }
+    : backup.workspace
   validateWorkspace(source)
   return {
     ...emptyWorkspace(),
@@ -69,7 +71,9 @@ export function mergeWorkspace(current, incoming, hasSettings) {
     const ids = new Set(current[key].map(row => row.id))
     const identities = new Set(current[key].map(identity))
     const additions = incoming[key].filter(row =>
-      !ids.has(row.id) && !identities.has(identity(row)) && !(key === 'sessions' && row.id === current.timer?.id)
+      !ids.has(row.id) && !identities.has(identity(row)) &&
+      !(key === 'sessions' && row.id === current.timer?.id) &&
+      !(key === 'sessionEvents' && row.sessionId === current.timer?.id)
     )
     added += additions.length
     next[key] = [...current[key], ...additions]

@@ -27,11 +27,11 @@ export default function App() {
   const inLibrary = route === 'reflect/library'
   const previousRoute = useRef(route)
   const [editor, setEditor] = useState(null)
-  const { data, error, loading, migrationWarning, update, service, clearMigrationWarning } = useWorkspace()
+  const { data, error, loading, migrationWarning, update, commit, service, clearMigrationWarning } = useWorkspace()
   const now = new Date(useClock(30_000))
   const today = dateKey(now)
   const dark = useTheme(data.preferences.theme)
-  useTimerCompletion(data.timer, update)
+  useTimerCompletion(data.timer, commit)
 
   useEffect(() => {
     const onHashChange = () => setRoute(currentRoute())

@@ -60,12 +60,30 @@ function validSession(session) {
     ['completed', 'stopped', 'reset'].includes(session.status)
 }
 
-function validTimer(timer) {
+function validLegacyTimer(timer) {
   return timer === null || (timer && isString(timer.id) && validMode(timer.mode) &&
     isLink(timer.activityId) && isNumber(timer.startedAt) && isTimestamp(timer.endsAt) &&
     isNumber(timer.durationMs) && isNumber(timer.remainingMs) &&
     timer.durationMs >= 60_000 && timer.durationMs <= 180 * 60_000 &&
     timer.remainingMs >= 0 && timer.remainingMs <= timer.durationMs)
+}
+
+function validTimer(timer) {
+  return timer === null || (timer && isString(timer.id) && validMode(timer.mode) &&
+    isLink(timer.activityId) && isNumber(timer.startedAt) && isTimestamp(timer.runningSince) &&
+    isNumber(timer.durationMs) && timer.durationMs >= 60_000 && timer.durationMs <= 180 * 60_000 &&
+    isNumber(timer.elapsedMs) && timer.elapsedMs >= 0 && timer.elapsedMs <= timer.durationMs &&
+    Number.isSafeInteger(timer.revision) && timer.revision >= 0)
+}
+
+export function normalizeTimer(timer) {
+  if (!timer || Object.hasOwn(timer, 'runningSince') || !validLegacyTimer(timer)) return timer
+  return {
+    ...timer,
+    runningSince: timer.endsAt === null ? null : timer.endsAt - timer.remainingMs,
+    elapsedMs: timer.durationMs - timer.remainingMs,
+    revision: 0,
+  }
 }
 
 function validReflection(entry) {
@@ -80,7 +98,7 @@ function validPreferences(preferences) {
 
 export function validLegacyWorkspace(data) {
   return data?.version === 1 && validPreferences(data.preferences) && validMode(data.timerMode) &&
-    validTimer(data.timer) && validList(data.activities, validActivity) && validList(data.notes, validNote) &&
+    (validLegacyTimer(data.timer) || validTimer(data.timer)) && validList(data.activities, validActivity) && validList(data.notes, validNote) &&
     validList(data.sessions, validSession) && validList(data.observations, validObservation) &&
     validList(data.reflections, validReflection) && validList(data.customTags, isString)
 }
@@ -115,7 +133,7 @@ const shapes = {
   reflections: ['id', 'date', 'text', 'createdAt', 'updatedAt'],
   thoughts: ['id', 'body', 'status', 'createdAt', 'updatedAt', 'activityId', 'sessionId', 'noteId'],
   preferences: ['name', 'theme', 'sidebarCollapsed', 'focusMinutes', 'breakMinutes', 'focusActivityId'],
-  timer: ['id', 'mode', 'activityId', 'startedAt', 'changedAt', 'endsAt', 'remainingMs', 'durationMs'],
+  timer: ['id', 'mode', 'activityId', 'startedAt', 'changedAt', 'runningSince', 'elapsedMs', 'revision', 'durationMs'],
 }
 
 export function pickRecord(key, row) {
@@ -186,7 +204,7 @@ export function migrateLegacy(data) {
       ...row, id: crypto.randomUUID(), createdAt: null,
     })),
     tags: [...tags.values()],
-    timer: data.timer && pickRecord('timer', links({ ...data.timer, changedAt: null })),
+    timer: data.timer && pickRecord('timer', links({ ...normalizeTimer(data.timer), changedAt: null })),
     timerMode: data.timerMode,
     preferences: pickRecord('preferences', { ...data.preferences, focusActivityId: id(data.preferences.focusActivityId) }),
   }

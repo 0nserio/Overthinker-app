@@ -53,9 +53,9 @@ function NoteEditor({ note, exists, thought, activities, sessions, update, onClo
       }
     })
     setPending(false)
-    if (!saved) setMessage('The note could not be saved.')
-    else if (missing) setMessage(thought ? 'This thought changed in another tab.' : 'This note was removed in another tab.')
-    else onClose()
+    if (missing) setMessage(thought ? 'This thought changed in another tab.' : 'This note was removed in another tab.')
+    else if (saved) onClose()
+    else setMessage('The note could not be saved.')
   }
 
   async function remove() {

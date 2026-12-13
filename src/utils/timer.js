@@ -1,9 +1,18 @@
 export const FOCUS_PRESETS = [15, 25, 45, 60, 90]
 export const MINUTE = 60_000
 
+export function elapsedTime(timer, now = Date.now()) {
+  const elapsed = timer.elapsedMs + (timer.runningSince === null ? 0 : Math.max(0, now - timer.runningSince))
+  return timer.durationMs === null ? elapsed : Math.min(timer.durationMs, elapsed)
+}
+
 export function remainingTime(timer, now = Date.now()) {
-  const remaining = timer.endsAt === null ? timer.remainingMs : timer.endsAt - now
-  return Math.max(0, Math.min(timer.durationMs, remaining))
+  return timer.durationMs === null ? null : timer.durationMs - elapsedTime(timer, now)
+}
+
+export function timerDeadline(timer) {
+  if (!timer || timer.runningSince === null || timer.durationMs === null) return null
+  return timer.runningSince + timer.durationMs - timer.elapsedMs
 }
 
 export function startTimer(workspace, now = Date.now(), id = crypto.randomUUID()) {
@@ -19,30 +28,28 @@ export function startTimer(workspace, now = Date.now(), id = crypto.randomUUID()
       activityId: timerMode === 'focus' ? preferences.focusActivityId : null,
       startedAt: now,
       changedAt: now,
-      endsAt: now + durationMs,
-      remainingMs: durationMs,
+      runningSince: now,
+      elapsedMs: 0,
+      revision: 0,
       durationMs,
     },
   }
 }
 
-export function finishTimer(workspace, timerId, now, outcome = 'completed') {
-  const { timer } = workspace
-  if (!timer || timer.id !== timerId) return workspace
-  const remaining = remainingTime(timer, now)
-  if (outcome === 'completed' && remaining > 0) return workspace
-  const completed = remaining === 0
+function finishTimer(workspace, timer, now, action, due) {
+  const completed = due !== null && now >= due
+  const endedAt = Math.max(timer.startedAt, timer.changedAt ?? timer.startedAt, completed ? due : now)
   const session = {
     id: timer.id,
     mode: timer.mode,
     activityId: timer.activityId,
     startedAt: timer.startedAt,
-    endedAt: Math.max(timer.startedAt, completed ? (timer.endsAt ?? now) : now),
-    elapsedMs: Math.min(timer.durationMs, timer.durationMs - remaining),
-    status: completed ? 'completed' : outcome,
+    endedAt,
+    elapsedMs: elapsedTime(timer, endedAt),
+    status: completed ? 'completed' : action === 'reset' ? 'reset' : 'stopped',
   }
   const breakAvailable = completed && timer.mode === 'focus' && workspace.preferences.breakMinutes > 0
-  const restartingBreak = !completed && outcome === 'reset' && timer.mode === 'break'
+  const restartingBreak = !completed && action === 'reset' && timer.mode === 'break'
   return {
     ...workspace,
     timer: null,
@@ -51,18 +58,26 @@ export function finishTimer(workspace, timerId, now, outcome = 'completed') {
   }
 }
 
-export function toggleTimerPause(workspace, timerId, now) {
+export function transitionTimer(workspace, expected, action, now = Date.now()) {
   const { timer } = workspace
-  if (!timer || timer.id !== timerId) return workspace
-  const remainingMs = remainingTime(timer, now)
-  if (remainingMs === 0) return finishTimer(workspace, timerId, now)
+  if (!timer || timer.id !== expected.id || timer.revision !== expected.revision) return workspace
+  const running = timer.runningSince !== null
+  const due = timerDeadline(timer)
+  const dueNow = due !== null && now >= due
+
+  if (action === 'expire') return dueNow ? finishTimer(workspace, timer, now, action, due) : workspace
+  if (action === 'stop' || action === 'reset') return finishTimer(workspace, timer, now, action, due)
+  if ((action !== 'pause' || !running) && (action !== 'resume' || running)) return workspace
+  if (dueNow) return finishTimer(workspace, timer, now, action, due)
+  const changedAt = Math.max(now, timer.changedAt ?? timer.startedAt)
   return {
     ...workspace,
     timer: {
       ...timer,
-      remainingMs,
-      changedAt: now,
-      endsAt: timer.endsAt === null ? now + remainingMs : null,
+      elapsedMs: elapsedTime(timer, changedAt),
+      runningSince: action === 'resume' ? changedAt : null,
+      changedAt,
+      revision: timer.revision + 1,
     },
   }
 }

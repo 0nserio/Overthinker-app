@@ -58,10 +58,10 @@ export default function ActivityEditor({ activity, exists, thought, update, onCl
       }
     })
     setPending(false)
-    if (!saved) setMessage('The activity could not be saved.')
-    else if (missing) setMessage(thought ? 'This thought changed in another tab.' : 'This activity was removed in another tab.')
+    if (missing) setMessage(thought ? 'This thought changed in another tab.' : 'This activity was removed in another tab.')
     else if (newConflicts.length) setConflicts(newConflicts)
-    else onClose()
+    else if (saved) onClose()
+    else setMessage('The activity could not be saved.')
   }
 
   async function remove() {

@@ -8,7 +8,7 @@ import { emptyWorkspace, STORAGE_KEY } from '../src/data/workspaceModel.js'
 import { WorkspaceRepository } from '../src/services/workspace.js'
 import { newActivity } from '../src/utils/activities.js'
 import { weeklySummary } from '../src/utils/reflection.js'
-import { finishTimer, MINUTE, startTimer, toggleTimerPause } from '../src/utils/timer.js'
+import { MINUTE, startTimer, transitionTimer } from '../src/utils/timer.js'
 
 function fixture(t, raw = null) {
   const db = new WorkspaceDatabase(`test-${crypto.randomUUID()}`)
@@ -54,7 +54,7 @@ test('migrates the whole V1 snapshot with links and active timer, once across ta
   snapshot.notes = [{ id: 'note', body: 'Legacy note', title: '', activityId: activity.id, sessionId: 'old-timer', createdAt: timestamp, updatedAt: timestamp }]
   snapshot.sessions = [{ id: 'finished', mode: 'focus', activityId: activity.id, startedAt: timestamp - MINUTE, endedAt: timestamp, elapsedMs: MINUTE, status: 'completed' }]
   snapshot.reflections = [{ date, text: 'A journal entry.', updatedAt: timestamp }]
-  const legacy = startTimer(snapshot, timestamp, 'old-timer')
+  const legacy = { ...snapshot, timer: { id: 'old-timer', mode: 'focus', activityId: activity.id, startedAt: timestamp, endsAt: timestamp + 25 * MINUTE, durationMs: 25 * MINUTE, remainingMs: 25 * MINUTE } }
   const { repository, db, storage } = fixture(t, JSON.stringify(legacy))
   const parallel = new WorkspaceRepository(db, () => storage)
   await Promise.all([repository.initialize(), parallel.initialize()])
@@ -87,12 +87,23 @@ test('serializes concurrent writes and records session transitions in the same t
     other.update(data => ({ ...data, customTags: ['Restless'] })),
   ])
   await repository.update(data => startTimer(data, timestamp, id))
-  await repository.update(data => toggleTimerPause(data, id, timestamp + 3000))
-  await repository.update(data => toggleTimerPause(data, id, timestamp + 5000))
-  await Promise.all([
-    repository.update(data => finishTimer(data, id, timestamp + 200 * MINUTE)),
-    other.update(data => finishTimer(data, id, timestamp + 200 * MINUTE)),
+  const running = (await repository.load()).timer
+  const pauses = await Promise.all([
+    repository.update(data => transitionTimer(data, running, 'pause', timestamp + 3000)),
+    other.update(data => transitionTimer(data, running, 'pause', timestamp + 3000)),
   ])
+  assert.deepEqual(pauses.map(result => result.status).sort(), ['applied', 'unchanged'])
+  const paused = (await repository.load()).timer
+  assert.equal(paused.runningSince, null)
+  await repository.update(data => transitionTimer(data, paused, 'resume', timestamp + 5000))
+  const resumed = (await repository.load()).timer
+  const stale = await other.update(data => transitionTimer(data, running, 'pause', timestamp + 6000))
+  assert.equal(stale.status, 'unchanged')
+  const finishes = await Promise.all([
+    repository.update(data => transitionTimer(data, resumed, 'expire', timestamp + 200 * MINUTE)),
+    other.update(data => transitionTimer(data, resumed, 'expire', timestamp + 200 * MINUTE)),
+  ])
+  assert.equal(finishes.filter(result => result.event?.type === 'completed').length, 1)
   const saved = await repository.load()
   assert.equal(saved.activities.length, 1)
   assert.deepEqual(saved.customTags, ['Restless'])
@@ -192,4 +203,20 @@ test('publishes an initial snapshot and observes subsequent repository writes', 
   const writer = new WorkspaceRepository(db, () => null)
   await writer.update(data => ({ ...data, activities: [newActivity(date, 'Updated snapshot')] }))
   assert.equal(await changed.promise, 'Updated snapshot')
+})
+
+test('a V1 backup and old IndexedDB timer keep remaining time and identity', async t => {
+  const { repository, db } = fixture(t)
+  const timer = {
+    id: crypto.randomUUID(), mode: 'focus', activityId: null, startedAt: timestamp, changedAt: timestamp + MINUTE,
+    endsAt: timestamp + 26 * MINUTE, remainingMs: 20 * MINUTE, durationMs: 25 * MINUTE,
+  }
+  const legacy = { ...emptyWorkspace(), timer }
+  const oldBackup = { ...makeBackup(legacy), version: 1 }
+  const imported = parseBackup(JSON.stringify(oldBackup))
+  assert.equal(imported.timer.id, timer.id)
+  assert.equal(imported.timer.runningSince, timestamp + 6 * MINUTE)
+  assert.equal(imported.timer.elapsedMs, 5 * MINUTE)
+  await db.table('settings').put({ key: 'workspace', preferences: legacy.preferences, timerMode: 'focus', timer })
+  assert.deepEqual((await repository.load()).timer.runningSince, imported.timer.runningSince)
 })

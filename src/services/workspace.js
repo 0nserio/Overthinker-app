@@ -1,7 +1,7 @@
 import { liveQuery } from 'dexie'
 import { mergeWorkspace, parseBackup, validateWorkspace } from '../data/backup.js'
 import { Repository, WorkspaceDatabase } from '../data/database.js'
-import { COLLECTIONS, emptyWorkspace, migrateLegacy, STORAGE_KEY, tagKey } from '../data/workspaceModel.js'
+import { COLLECTIONS, emptyWorkspace, migrateLegacy, normalizeTimer, STORAGE_KEY, tagKey } from '../data/workspaceModel.js'
 
 const STATE_KEY = 'workspace'
 const MIGRATION_KEY = 'legacy-v1'
@@ -14,8 +14,8 @@ function loggedEvent(before, next) {
     const session = next.sessions.find(row => row.id === previous.id)
     return session && { sessionId: session.id, type: session.status, timestamp: session.endedAt }
   }
-  if (previous && current && previous.id === current.id && (previous.endsAt === null) !== (current.endsAt === null)) {
-    return { sessionId: current.id, type: current.endsAt === null ? 'paused' : 'resumed', timestamp: current.changedAt }
+  if (previous && current && previous.id === current.id && (previous.runningSince === null) !== (current.runningSince === null)) {
+    return { sessionId: current.id, type: current.runningSince === null ? 'paused' : 'resumed', timestamp: current.changedAt }
   }
   return null
 }
@@ -51,7 +51,7 @@ export class WorkspaceRepository {
     }
     if (setting) {
       workspace.preferences = setting.preferences
-      workspace.timer = setting.timer
+      workspace.timer = normalizeTimer(setting.timer)
       workspace.timerMode = setting.timerMode
     }
     workspace.observations.sort((a, b) => a.timestamp - b.timestamp)
@@ -133,10 +133,11 @@ export class WorkspaceRepository {
       return await this.db.transaction('rw', this.db.tables, async () => {
         const { workspace } = await this.read()
         const next = change(workspace)
-        if (next === workspace) return
+        if (next === workspace) return { status: 'unchanged' }
         const now = Date.now()
-        const event = loggedEvent(workspace, next)
-        if (event) next.sessionEvents = [...next.sessionEvents, { ...event, id: crypto.randomUUID() }]
+        const transition = loggedEvent(workspace, next)
+        const event = transition ? { ...transition, id: crypto.randomUUID() } : null
+        if (event) next.sessionEvents = [...next.sessionEvents, event]
         if (next.customTags !== workspace.customTags) {
           const prior = new Map(workspace.tags.map(row => [row.nameKey, row]))
           next.tags = next.customTags.map(label => {
@@ -145,6 +146,7 @@ export class WorkspaceRepository {
           })
         }
         await this.write(workspace, next)
+        return { status: 'applied', event }
       })
     } catch (error) {
       throw describeStorageError(error)

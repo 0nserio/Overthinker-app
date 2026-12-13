@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Anchor, Brain, Crosshair, Leaf, Moon, Plus, Radio, Shuffle, Sparkles, Tag, Waves } from 'lucide-react'
 import { MENTAL_STATES } from '../data/workspaceModel.js'
 import { currentActivity, uniqueLabels } from '../utils/activities.js'
+import { changeCheckIn } from '../utils/checkIns.js'
 import { formatTimestamp } from '../utils/dates.js'
 import { remainingTime } from '../utils/timer.js'
 import SectionCard from './SectionCard.jsx'
@@ -46,13 +47,15 @@ export default function MentalTags({ data, update, today }) {
   async function undo() {
     if (pending) return
     setPending(true)
-    const saved = await update(data => ({
-      ...data,
-      observations: data.observations.filter(entry => entry.id !== lastCheckIn.id || entry.updatedAt !== lastCheckIn.updatedAt),
-    }))
-    if (saved) {
+    let stale = false
+    const saved = await update(data => {
+      const next = changeCheckIn(data, lastCheckIn, () => null)
+      stale = next === data
+      return next
+    })
+    if (saved || stale) {
       setLastCheckIn(null)
-      setMessage('Check-in undone.')
+      setMessage(saved ? 'Check-in undone.' : 'The check-in changed in another tab.')
     }
     setPending(false)
   }

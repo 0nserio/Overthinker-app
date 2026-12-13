@@ -4,7 +4,7 @@ import { emptyWorkspace } from '../src/data/workspaceModel.js'
 import { findConflicts, newActivity, validateActivity } from '../src/utils/activities.js'
 import { addDays, addMonths, calendarDays, isDateKey } from '../src/utils/dates.js'
 import { dailySummary, reflectionStreak } from '../src/utils/reflection.js'
-import { finishTimer, MINUTE, remainingTime, startTimer, toggleTimerPause } from '../src/utils/timer.js'
+import { MINUTE, remainingTime, startTimer, transitionTimer } from '../src/utils/timer.js'
 
 const day = '2026-12-12'
 
@@ -37,27 +37,27 @@ test('timer elapsed time excludes pauses and completing twice records one sessio
   const start = 1000
   const running = startTimer(initial, start, 'session')
   const pauseAt = start + 20_000
-  const paused = toggleTimerPause(running, 'session', pauseAt)
+  const paused = transitionTimer(running, running.timer, 'pause', pauseAt)
   assert.equal(remainingTime(paused.timer, pauseAt + MINUTE), 40_000)
   assert.equal(remainingTime(running.timer, 0), MINUTE)
   const resumedAt = pauseAt + MINUTE
-  const resumed = toggleTimerPause(paused, 'session', resumedAt)
-  const completed = finishTimer(resumed, 'session', resumedAt + MINUTE)
+  const resumed = transitionTimer(paused, paused.timer, 'resume', resumedAt)
+  const completed = transitionTimer(resumed, resumed.timer, 'expire', resumedAt + MINUTE)
   assert.equal(completed.sessions[0].elapsedMs, MINUTE)
   assert.equal(completed.sessions[0].endedAt, resumedAt + 40_000)
   assert.equal(completed.sessions[0].activityId, 'activity')
   assert.equal(completed.timerMode, 'break')
-  assert.equal(finishTimer(completed, 'session', resumedAt + MINUTE), completed)
+  assert.equal(transitionTimer(completed, resumed.timer, 'expire', resumedAt + MINUTE), completed)
 })
 
 test('stop and reset preserve history and breaks respect preferences', () => {
   const initial = emptyWorkspace()
   const running = startTimer(initial, 1000, 'focus')
-  const stopped = finishTimer(running, 'focus', 31_000, 'stopped')
+  const stopped = transitionTimer(running, running.timer, 'stop', 31_000)
   assert.equal(stopped.sessions[0].elapsedMs, 30_000)
   assert.equal(stopped.sessions[0].status, 'stopped')
   const restarted = startTimer(stopped, 32_000, 'restart')
-  const reset = finishTimer(restarted, 'restart', 32_000, 'reset')
+  const reset = transitionTimer(restarted, restarted.timer, 'reset', 32_000)
   assert.equal(reset.sessions[1].status, 'reset')
   const disabled = { ...reset, timerMode: 'break', preferences: { ...reset.preferences, breakMinutes: 0 } }
   assert.equal(startTimer(disabled, 33_000, 'break'), disabled)
@@ -76,4 +76,14 @@ test('reflection streaks and daily totals use meaningful local activity', () => 
   assert.equal(summary.completed.length, 1)
   assert.equal(summary.focusMs, MINUTE)
   assert.equal(summary.counts.get('Calm'), 2)
+})
+
+test('a stale check-in edit or undo leaves the newer record intact', async () => {
+  const { changeCheckIn } = await import('../src/utils/checkIns.js')
+  const original = { id: 'check-in', tag: 'Calm', updatedAt: Date.now() }
+  const initial = { ...emptyWorkspace(), observations: [original] }
+  const edited = changeCheckIn(initial, original, row => ({ ...row, tag: 'Curious' }))
+  assert.ok(edited.observations[0].updatedAt > original.updatedAt)
+  assert.equal(changeCheckIn(edited, original, () => null), edited)
+  assert.deepEqual(changeCheckIn(edited, edited.observations[0], () => null).observations, [])
 })

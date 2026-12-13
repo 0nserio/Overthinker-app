@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Coffee, Pause, Play, RotateCcw, Settings2, Square, Timer } from 'lucide-react'
 import { useClock } from '../hooks/useClock.js'
-import { FOCUS_PRESETS, MINUTE, finishTimer, formatCountdown, remainingTime, startTimer, toggleTimerPause } from '../utils/timer.js'
+import { FOCUS_PRESETS, MINUTE, formatCountdown, remainingTime, startTimer, transitionTimer } from '../utils/timer.js'
 import Modal, { dismissModal } from './Modal.jsx'
 import SectionCard from './SectionCard.jsx'
 
@@ -63,7 +63,7 @@ export default function FocusTimer({ data, update, updatePreferences }) {
   const [settings, setSettings] = useState(false)
   const { timer, timerMode, preferences, activities } = data
   const mode = timer?.mode ?? timerMode
-  const running = Boolean(timer?.endsAt)
+  const running = timer !== null && timer.runningSince !== null
   const now = useClock(250, running)
   const duration = timer?.durationMs ?? (mode === 'focus' ? preferences.focusMinutes : preferences.breakMinutes) * MINUTE
   const remaining = timer ? remainingTime(timer, running ? Math.max(now, timer.startedAt) : now) : duration
@@ -80,14 +80,15 @@ export default function FocusTimer({ data, update, updatePreferences }) {
   function toggle() {
     const clickedAt = Date.now()
     update(current => {
-      if (timer) return toggleTimerPause(current, timer.id, clickedAt)
+      if (timer) return transitionTimer(current, timer, running ? 'pause' : 'resume', clickedAt)
+      if (current.timerMode !== timerMode) return current
       if (current.timerMode === 'break' && current.preferences.breakMinutes === 0) return current
       return startTimer(current, clickedAt)
     })
   }
 
   function finish(outcome) {
-    update(current => finishTimer(current, timer.id, Date.now(), outcome))
+    update(current => transitionTimer(current, timer, outcome))
   }
 
   return (
@@ -115,7 +116,7 @@ export default function FocusTimer({ data, update, updatePreferences }) {
           </button>
           {timer && (
             <>
-              <button className="icon-button" type="button" aria-label="Stop timer" title="Stop timer" onClick={() => finish('stopped')}><Square size={16} /></button>
+              <button className="icon-button" type="button" aria-label="Stop timer" title="Stop timer" onClick={() => finish('stop')}><Square size={16} /></button>
               <button className="icon-button" type="button" aria-label="Reset timer" title="Reset timer" onClick={() => finish('reset')}><RotateCcw size={16} /></button>
             </>
           )}
