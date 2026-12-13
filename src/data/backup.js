@@ -116,8 +116,8 @@ const CSV = {
     row: s => [s.id, s.mode, s.activityId, iso(s.startedAt), iso(s.endedAt), s.elapsedMs / 1000, s.status, s.strategy ?? 'pomodoro', s.needsReview ? 'Yes' : 'No', iso(s.reviewedAt ?? null)],
   },
   observations: {
-    header: ['ID', 'Tag', 'Recorded at', 'Activity ID', 'Session ID', 'Updated at'],
-    row: o => [o.id, o.tag, iso(o.timestamp), o.activityId, o.sessionId, iso(o.updatedAt)],
+    header: ['ID', 'Tag', 'Recorded at', 'Activity ID', 'Session ID', 'Updated at', 'Energy'],
+    row: o => [o.id, o.tag, iso(o.timestamp), o.activityId, o.sessionId, iso(o.updatedAt), o.energy],
   },
 }
 

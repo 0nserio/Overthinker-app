@@ -22,7 +22,7 @@ export default function WeeklyReflection({ summary }) {
         <div className="stat card"><span><Radio size={17} />Check-ins</span><strong>{summary.observations.length}</strong><small>{summary.linkedActivities} linked to activities · {summary.linkedSessions} to sessions</small></div>
       </div>
       <div className="reflection-grid">
-        <SectionCard title="Check-in frequency" icon={Radio}><Counts items={summary.checkIns} empty="No check-ins this week." /></SectionCard>
+        <SectionCard title="Mental-state tags" icon={Radio}><Counts items={summary.checkIns} empty="No mental-state tags this week." /></SectionCard>
         <SectionCard title="Planned activity by category" icon={CalendarDays}><Counts items={summary.categories} empty="No activities were planned this week." /></SectionCard>
         <SectionCard title="Check-ins by time of day" icon={Clock}>
           <Counts items={summary.observations.length ? summary.timeOfDay : new Map()} empty="No check-ins to group by time." />

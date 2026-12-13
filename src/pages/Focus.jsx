@@ -1,6 +1,9 @@
 import { History } from 'lucide-react'
 import FocusTimer from '../components/FocusTimer.jsx'
+import { BrainDump } from '../components/ThoughtCapture.jsx'
+import SessionThoughts from '../components/SessionThoughts.jsx'
 import SectionCard from '../components/SectionCard.jsx'
+import { checkInLabel } from '../utils/checkIns.js'
 import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
 import { formatDuration, STRATEGY_LABELS } from '../utils/timer.js'
 
@@ -21,7 +24,11 @@ export default function Focus({ data, update, updatePreferences, runTimer }) {
     <div className="page-stack">
       <div className="page-heading"><h1>Focus</h1></div>
       <div className="focus-grid">
-        <FocusTimer data={data} update={update} updatePreferences={updatePreferences} runTimer={runTimer} />
+        <div className="page-stack">
+          <FocusTimer data={data} update={update} updatePreferences={updatePreferences} runTimer={runTimer} />
+          <SessionThoughts data={data} />
+          <BrainDump update={update} />
+        </div>
         <SectionCard icon={History} title="Session timeline">
           {!groups.length && <p className="section-empty">Your sessions will appear here after you finish or stop a timer.</p>}
           {groups.map(([day, sessions]) => (
@@ -44,7 +51,7 @@ export default function Focus({ data, update, updatePreferences, runTimer }) {
                             if (!row?.needsReview || row.reviewedAt) return current
                             return { ...current, sessions: current.sessions.map(item => item === row ? { ...item, reviewedAt: Date.now() } : item) }
                           })}>Mark long session reviewed</button>)}
-                        {observations.length > 0 && <span>{observations.map(entry => entry.tag).join(', ')}</span>}
+                        {observations.length > 0 && <span>{observations.map(checkInLabel).join(', ')}</span>}
                       </div>
                       <span className="session-duration">{formatDuration(session.elapsedMs)}</span>
                     </li>

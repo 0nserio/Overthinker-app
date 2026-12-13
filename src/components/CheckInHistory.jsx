@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Pencil, Radio } from 'lucide-react'
-import { MENTAL_STATES } from '../data/workspaceModel.js'
+import { ENERGY_RATINGS, MENTAL_STATES } from '../data/workspaceModel.js'
 import { dateKey, formatDate, formatTimestamp } from '../utils/dates.js'
-import { changeCheckIn } from '../utils/checkIns.js'
+import { changeCheckIn, checkInLabel } from '../utils/checkIns.js'
 import Modal, { dismissModal } from './Modal.jsx'
 import SectionCard from './SectionCard.jsx'
 
@@ -17,13 +17,14 @@ function sessionName(session) {
 }
 
 function CheckInEditor({ entry, data, update, onSaved, onClose }) {
-  const [tag, setTag] = useState(entry.tag)
+  const [tag, setTag] = useState(entry.tag ?? '')
+  const [energy, setEnergy] = useState(entry.energy ?? '')
   const [when, setWhen] = useState(dateTimeInput(entry.timestamp))
   const [activityId, setActivityId] = useState(entry.activityId ?? '')
   const [sessionId, setSessionId] = useState(entry.sessionId ?? '')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const tags = [...new Set([...MENTAL_STATES, ...data.customTags, entry.tag])]
+  const tags = [...new Set([...MENTAL_STATES, ...data.customTags, ...(entry.tag ? [entry.tag] : [])])]
   const sessions = data.timer ? [data.timer, ...data.sessions] : data.sessions
 
   async function save(event) {
@@ -34,12 +35,16 @@ function CheckInEditor({ entry, data, update, onSaved, onClose }) {
       setError('Choose a valid date and time.')
       return
     }
+    if (!tag && !energy) {
+      setError('Choose a tag or an energy rating.')
+      return
+    }
     setPending(true)
     let changed
     let stale = false
     const saved = await update(data => {
       const next = changeCheckIn(data, entry, row => ({
-        ...row, tag, timestamp, activityId: activityId || null, sessionId: sessionId || null,
+        ...row, tag: tag || null, energy: energy || null, timestamp, activityId: activityId || null, sessionId: sessionId || null,
       }))
       stale = next === data
       if (!stale) changed = next.observations.find(row => row.id === entry.id)
@@ -56,7 +61,11 @@ function CheckInEditor({ entry, data, update, onSaved, onClose }) {
     <Modal title="Edit check-in" onClose={onClose}>
       <form className="form-stack" onSubmit={save}>
         <div className="field-grid">
-          <label>Tag<select aria-label="Tag" value={tag} onChange={event => setTag(event.target.value)}>{tags.map(item => <option key={item}>{item}</option>)}</select></label>
+          <label>Tag<select aria-label="Tag" value={tag} onChange={event => setTag(event.target.value)}><option value="">No tag</option>{tags.map(item => <option key={item}>{item}</option>)}</select></label>
+          <label>Energy<select aria-label="Energy" value={energy} onChange={event => setEnergy(event.target.value)}>
+            <option value="">No energy rating</option>
+            {ENERGY_RATINGS.map(item => <option key={item}>{item}</option>)}
+          </select></label>
           <label>Recorded at<input type="datetime-local" value={when} onChange={event => setWhen(event.target.value)} required /></label>
           <label>Activity<select aria-label="Activity" value={activityId} onChange={event => setActivityId(event.target.value)}>
             <option value="">No activity</option>
@@ -112,11 +121,11 @@ export default function CheckInHistory({ entries, data, update }) {
           const context = [activity?.title ?? (entry.activityId && 'Removed activity'), session ? sessionName(session) : entry.sessionId && 'Unavailable session'].filter(Boolean)
           return (
             <li key={entry.id}>
-              <span className="check-in-record"><strong>{entry.tag}</strong><small>
+              <span className="check-in-record"><strong>{checkInLabel(entry)}</strong><small>
                 {formatDate(dateKey(new Date(entry.timestamp)), { month: 'short', day: 'numeric' })} · {formatTimestamp(entry.timestamp)}
                 {context.length ? ` · ${context.join(' · ')}` : ''}
               </small></span>
-              <button className="icon-button" type="button" aria-label={`Edit ${entry.tag} check-in`} onClick={() => setEditing(entry)}><Pencil size={15} /></button>
+              <button className="icon-button" type="button" aria-label={`Edit ${checkInLabel(entry)} check-in`} onClick={() => setEditing(entry)}><Pencil size={15} /></button>
             </li>
           )
         })}

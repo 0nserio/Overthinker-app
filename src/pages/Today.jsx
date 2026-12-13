@@ -4,6 +4,7 @@ import ActivityList from '../components/ActivityList.jsx'
 import FocusTimer from '../components/FocusTimer.jsx'
 import MentalTags from '../components/MentalTags.jsx'
 import SectionCard from '../components/SectionCard.jsx'
+import SessionThoughts from '../components/SessionThoughts.jsx'
 import ThoughtCapture from '../components/ThoughtCapture.jsx'
 import { activitiesOn } from '../utils/activities.js'
 import { formatDate } from '../utils/dates.js'
@@ -69,6 +70,7 @@ export default function Today({ data, update, updatePreferences, runTimer, day, 
             </form>
           </SectionCard>
           <ThoughtCapture update={update} />
+          <SessionThoughts data={data} />
         </div>
         <div className="page-stack">
           <FocusTimer data={data} update={update} updatePreferences={updatePreferences} runTimer={runTimer} />

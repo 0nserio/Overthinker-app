@@ -248,3 +248,17 @@ test('a natural completion yields one alert receipt and manual completion yields
   await restored.restore(JSON.stringify(makeBackup(saved)), true)
   assert.deepEqual((await restored.load()).breakOffer, saved.breakOffer)
 })
+
+test('energy-only records round-trip and old observations retain missing energy', async t => {
+  const { addCheckIn } = await import('../src/utils/checkIns.js')
+  const { repository } = fixture(t)
+  await repository.update(data => addCheckIn(data, { id: crypto.randomUUID(), timestamp, energy: 'Drained' }))
+  const workspace = await repository.load()
+  const restored = parseBackup(JSON.stringify(makeBackup(workspace)))
+  assert.equal(restored.observations[0].tag, null)
+  assert.equal(restored.observations[0].energy, 'Drained')
+  assert.match(exportCsv(restored, 'observations'), /"Energy"\r\n.*"Drained"/)
+  const old = makeBackup({ ...workspace, observations: [{ ...workspace.observations[0], tag: 'Calm', energy: undefined }] })
+  old.version = 1
+  assert.equal(parseBackup(JSON.stringify(old)).observations[0].energy, undefined)
+})

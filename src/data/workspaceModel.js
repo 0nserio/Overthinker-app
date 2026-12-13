@@ -3,6 +3,7 @@ import { isDateKey } from '../utils/dates.js'
 import { FOCUS_STRATEGIES, MINUTE } from '../utils/timer.js'
 
 export const STORAGE_KEY = 'overthinker.workspace.v1'
+export const ENERGY_RATINGS = ['Drained', 'Steady', 'Peak']
 export const MENTAL_STATES = ['Focused', 'In flow', 'Distracted', 'Overthinking', 'Curious', 'Calm', 'Stuck', 'Tired']
 
 export const DEFAULT_FOCUS_PREFERENCES = {
@@ -69,7 +70,10 @@ function validNote(note) {
 }
 
 function validObservation(entry) {
-  return entry && isString(entry.id) && isString(entry.tag) && isNumber(entry.timestamp) &&
+  return entry && isString(entry.id) && isNumber(entry.timestamp) &&
+    (entry.tag === null || nonempty(entry.tag, 30)) &&
+    (entry.energy == null || ENERGY_RATINGS.includes(entry.energy)) &&
+    (entry.tag !== null || ENERGY_RATINGS.includes(entry.energy)) &&
     isLink(entry.activityId) && isLink(entry.sessionId)
 }
 
@@ -147,7 +151,7 @@ export const tagKey = label => label.trim().toLowerCase()
 const shapes = {
   activities: ['id', 'title', 'date', 'start', 'end', 'category', 'tags', 'completedAt', 'createdAt', 'updatedAt'],
   notes: ['id', 'title', 'body', 'createdAt', 'updatedAt', 'activityId', 'sessionId'],
-  observations: ['id', 'tag', 'timestamp', 'activityId', 'sessionId', 'createdAt', 'updatedAt'],
+  observations: ['id', 'tag', 'energy', 'timestamp', 'activityId', 'sessionId', 'createdAt', 'updatedAt'],
   sessions: ['id', 'mode', 'activityId', 'startedAt', 'endedAt', 'elapsedMs', 'status', 'strategy', 'completion', 'needsReview', 'reviewedAt'],
   sessionEvents: ['id', 'sessionId', 'type', 'timestamp'],
   tags: ['id', 'label', 'nameKey', 'createdAt'],
@@ -166,7 +170,7 @@ const checks = {
     validList(row.tags, tag => nonempty(tag, 160)) && isTimestamp(row.createdAt) && isTimestamp(row.updatedAt),
   notes: row => validNote(row) && bounded(row.title, 120) && bounded(row.body, 10000) &&
     Boolean(row.title.trim() || row.body.trim()) && uuidLink(row.activityId) && uuidLink(row.sessionId),
-  observations: row => validObservation(row) && nonempty(row.tag, 30) && uuidLink(row.activityId) &&
+  observations: row => validObservation(row) && uuidLink(row.activityId) &&
     uuidLink(row.sessionId) && isNumber(row.createdAt) && isNumber(row.updatedAt),
   sessions: row => validSession(row) && uuidLink(row.activityId) && row.endedAt >= row.startedAt &&
     optional(row.strategy, validStrategy) && optional(row.completion, value => value === null || value === 'deadline' || value === 'manual') &&

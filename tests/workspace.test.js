@@ -129,3 +129,37 @@ test('Flowtime applies the ratio and bounds to active time, then allows adjust o
   assert.equal(skipped.timerMode, 'focus')
   assert.equal(skipped.breakOffer, null)
 })
+
+test('Brain Dump links an Open thought and surfaces active inbox thoughts once focus is over', async () => {
+  const { addThoughtCapture, sessionThoughts } = await import('../src/utils/thoughts.js')
+  const initial = emptyWorkspace()
+  initial.preferences.focusStrategy = 'open'
+  const started = startTimer(initial, 1000, 'focus-session')
+  const empty = addThoughtCapture(started, '   ', { id: 'ignored', timestamp: 1100 })
+  assert.equal(empty, started)
+  const captured = addThoughtCapture(started, '  A useful thought  ', { id: 'thought', timestamp: 1200 })
+  assert.equal(captured.thoughts[0].body, 'A useful thought')
+  assert.equal(captured.thoughts[0].sessionId, 'focus-session')
+  assert.deepEqual(sessionThoughts(captured), [])
+  const finished = transitionTimer(captured, captured.timer, 'finish', 3000)
+  assert.deepEqual(sessionThoughts(finished).map(row => row.id), ['thought'])
+  const released = { ...finished, thoughts: [{ ...finished.thoughts[0], status: 'let-go' }] }
+  assert.deepEqual(sessionThoughts(released), [])
+})
+
+test('optional energy is recorded without inventing a mental-state tag or assigning a different activity', async () => {
+  const { addCheckIn } = await import('../src/utils/checkIns.js')
+  const start = new Date(2026, 11, 12, 12).getTime()
+  const initial = emptyWorkspace()
+  initial.preferences.focusStrategy = 'open'
+  initial.activities = [{ ...newActivity(day, 'Planned but unlinked'), start: '11:00', end: '13:00' }]
+  const open = startTimer(initial, start, 'session')
+  const logged = addCheckIn(open, { energy: 'Peak', id: 'entry', timestamp: start + MINUTE })
+  const [entry] = logged.observations
+  assert.equal(entry.tag, null)
+  assert.equal(entry.energy, 'Peak')
+  assert.equal(entry.activityId, null)
+  assert.equal(entry.sessionId, 'session')
+  assert.equal(dailySummary(logged, day).counts.size, 0)
+  assert.equal(addCheckIn(logged, { energy: 'Other', timestamp: start }), logged)
+})

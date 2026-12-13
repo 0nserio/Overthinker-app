@@ -77,7 +77,7 @@ export default function Reflect({ data, update, today }) {
           <SectionCard title="Mental check-ins" icon={Radio}>
             {counts.size ? <ul className="summary-list">{[...counts].map(([tag, count]) =>
               <li key={tag}><span>{tag}</span><strong>{count}</strong></li>
-            )}</ul> : <p className="section-empty">No check-ins for this day.</p>}
+            )}</ul> : <p className="section-empty">No mental-state tags for this day.</p>}
           </SectionCard>
         </div>
         <ReflectionEditor key={date} date={date} entry={data.reflections.find(item => item.date === date)} update={update} />

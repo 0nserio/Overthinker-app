@@ -23,7 +23,9 @@ export function dailySummary(workspace, day) {
     dateKey(new Date(observation.timestamp)) === day
   )
   const counts = new Map()
-  for (const { tag } of observations) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+  for (const { tag } of observations) {
+    if (tag) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+  }
   return { completed, sessions, focusMs, observations, counts }
 }
 
@@ -47,7 +49,7 @@ export function weeklySummary(workspace, date) {
   const checkIns = new Map()
   const timeOfDay = new Map(TIME_BLOCKS.map(label => [label, 0]))
   for (const row of observations) {
-    checkIns.set(row.tag, (checkIns.get(row.tag) ?? 0) + 1)
+    if (row.tag) checkIns.set(row.tag, (checkIns.get(row.tag) ?? 0) + 1)
     const block = TIME_BLOCKS[Math.floor(new Date(row.timestamp).getHours() / 6)]
     timeOfDay.set(block, timeOfDay.get(block) + 1)
   }

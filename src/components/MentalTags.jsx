@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import { Anchor, Brain, Crosshair, Leaf, Moon, Plus, Radio, Shuffle, Sparkles, Tag, Waves } from 'lucide-react'
-import { MENTAL_STATES } from '../data/workspaceModel.js'
-import { currentActivity, uniqueLabels } from '../utils/activities.js'
-import { changeCheckIn } from '../utils/checkIns.js'
+import { ENERGY_RATINGS, MENTAL_STATES } from '../data/workspaceModel.js'
+import { addCheckIn, changeCheckIn, checkInLabel } from '../utils/checkIns.js'
 import { formatTimestamp } from '../utils/dates.js'
-import { captureTimer } from '../utils/timer.js'
 import SectionCard from './SectionCard.jsx'
 
 const tagIcons = [Crosshair, Waves, Shuffle, Brain, Sparkles, Leaf, Anchor, Moon]
@@ -18,27 +16,16 @@ export default function MentalTags({ data, update, today }) {
   const tags = [...MENTAL_STATES, ...data.customTags]
   const recent = today.at(-1)
 
-  async function log(tag, addCustom = false) {
-    const name = tag.trim()
-    if (!name || pending) return
+  async function log({ tag, energy, addCustom }) {
+    if (pending || (!tag?.trim() && !energy)) return
     setPending(true)
-    const observationId = crypto.randomUUID()
+    const id = crypto.randomUUID()
     const timestamp = Date.now()
-    const saved = await update(current => {
-      const existing = [...MENTAL_STATES, ...current.customTags].find(item => item.toLowerCase() === name.toLowerCase())
-      const label = existing ?? name
-      const activeTimer = captureTimer(current.timer, timestamp)
-      const activityId = activeTimer?.activityId ?? currentActivity(current.activities, new Date(timestamp))?.id ?? null
-      return {
-        ...current,
-        customTags: addCustom && !existing ? uniqueLabels([...current.customTags, label]) : current.customTags,
-        observations: [...current.observations, { id: observationId, tag: label, timestamp, createdAt: timestamp, updatedAt: timestamp, activityId, sessionId: activeTimer?.id ?? null }],
-      }
-    })
+    const saved = await update(current => addCheckIn(current, { id, timestamp, tag, energy, addCustom }))
     setPending(false)
     if (saved) {
-      setLastCheckIn({ id: observationId, updatedAt: timestamp })
-      setMessage(`Logged ${name}.`)
+      setLastCheckIn({ id, updatedAt: timestamp })
+      setMessage(`Logged ${tag?.trim() || energy}.`)
       setCustom('')
       setFormOpen(false)
     } else setMessage('The check-in could not be saved.')
@@ -66,19 +53,27 @@ export default function MentalTags({ data, update, today }) {
       <div className="tag-grid">
         {tags.map((tag, index) => {
           const Icon = tagIcons[index] ?? Tag
-          return <button className="mental-tag" type="button" key={tag} onClick={() => log(tag)} disabled={pending}><Icon size={15} />{tag}</button>
+          return <button className="mental-tag" type="button" key={tag} onClick={() => log({ tag })} disabled={pending}><Icon size={15} />{tag}</button>
         })}
         <button className="mental-tag custom-tag" type="button" aria-expanded={formOpen} onClick={() => setFormOpen(!formOpen)}><Plus size={15} />Custom</button>
       </div>
       {formOpen && (
-        <form className="inline-form motion-feedback mt-3" onSubmit={event => { event.preventDefault(); log(custom, true) }}>
+        <form className="inline-form motion-feedback mt-3" onSubmit={event => { event.preventDefault(); log({ tag: custom, addCustom: true }) }}>
           <input aria-label="Custom tag" autoFocus maxLength={30} required placeholder="Name your tag" value={custom} onChange={event => setCustom(event.target.value)} />
           <button className="button" type="submit">Add tag</button>
         </form>
       )}
+      <fieldset className="energy-check-in" disabled={pending}>
+        <legend>Energy (optional)</legend>
+        <div className="tag-grid">
+          {ENERGY_RATINGS.map(energy => (
+            <button type="button" className="mental-tag" key={energy} onClick={() => log({ energy })}>{energy}</button>
+          ))}
+        </div>
+      </fieldset>
       <div className="check-in-feedback">
         <p role="status" className="check-in-status">
-          {message ? <span className="motion-feedback" key={lastCheckIn?.id ?? message}>{message}</span> : recent && `Last check-in · ${recent.tag} at ${formatTimestamp(recent.timestamp)}`}
+          {message ? <span className="motion-feedback" key={lastCheckIn?.id ?? message}>{message}</span> : recent && `Last check-in · ${checkInLabel(recent)} at ${formatTimestamp(recent.timestamp)}`}
         </p>
         {lastCheckIn && today.some(entry => entry.id === lastCheckIn.id && entry.updatedAt === lastCheckIn.updatedAt) &&
           <button className="text-link" type="button" onClick={undo} disabled={pending}>Undo</button>}

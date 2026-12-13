@@ -686,3 +686,19 @@
   .form-stack .check-option input { width: 17px; min-height: 17px; padding: 0; accent-color: var(--accent); }
   .completion-notice .notice { justify-content: space-between; margin-bottom: 16px; }
 }
+
+@layer components {
+  .session-thoughts { display: grid; gap: 8px; }
+  .session-thoughts li {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .energy-check-in { margin-top: 14px; }
+  .energy-check-in legend { padding-bottom: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  @media (max-width: 620px) { .today-grid .session-thoughts-card { order: 4; } }
+}
