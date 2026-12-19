@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Moon, Monitor, Sun, UserRound } from 'lucide-react'
+import CompletionAlerts from '../components/CompletionAlerts.jsx'
 import DataOwnership from '../components/DataOwnership.jsx'
 import SectionCard from '../components/SectionCard.jsx'
 
@@ -42,6 +43,7 @@ export default function Settings({ preferences, updatePreferences, service, onEr
           ))}
         </div>
       </SectionCard>
+      <CompletionAlerts preferences={preferences} updatePreferences={updatePreferences} />
       <DataOwnership service={service} onErase={() => { setDraft(null); setStatus(''); onErase() }} />
     </div>
   )

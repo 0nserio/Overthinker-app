@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { finishTimer } from '../utils/timer.js'
+import { timerDeadline, transitionTimer } from '../utils/timer.js'
 
 export function useClock(interval, enabled = true) {
   const [now, setNow] = useState(Date.now)
@@ -17,17 +17,18 @@ export function useClock(interval, enabled = true) {
   return now
 }
 
-export function useTimerCompletion(timer, update) {
+export function useTimerCompletion(timer, commit) {
   const timerId = timer?.id
-  const endsAt = timer?.endsAt
+  const revision = timer?.revision
+  const endsAt = timerDeadline(timer)
 
   useEffect(() => {
-    if (!endsAt) return
+    if (endsAt === null) return
     let timeout
     const finish = () => {
       window.clearTimeout(timeout)
       const now = Date.now()
-      if (now >= endsAt) update(data => finishTimer(data, timerId, now))
+      if (now >= endsAt) commit(data => transitionTimer(data, { id: timerId, revision }, 'expire', now))
       else timeout = window.setTimeout(finish, endsAt - now)
     }
     finish()
@@ -36,5 +37,5 @@ export function useTimerCompletion(timer, update) {
       window.clearTimeout(timeout)
       document.removeEventListener('visibilitychange', finish)
     }
-  }, [timerId, endsAt, update])
+  }, [timerId, revision, endsAt, commit])
 }

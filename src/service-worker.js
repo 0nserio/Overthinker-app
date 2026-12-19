@@ -29,3 +29,21 @@ self.addEventListener('fetch', event => {
     return (await cache.match(target)) ?? fetch(request)
   })())
 })
+
+self.addEventListener('notificationclick', event => {
+  if (!event.notification.tag.startsWith('overthinker-timer-')) return
+  event.notification.close()
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    for (const window of windows) {
+      if (!window.url.startsWith(self.registration.scope)) continue
+      try {
+        await window.focus()
+        return
+      } catch {
+        // A tab can close while the notification is being handled.
+      }
+    }
+    await self.clients.openWindow(self.registration.scope)
+  })())
+})

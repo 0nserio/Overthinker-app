@@ -16,16 +16,22 @@ export default function ThinkingSpace({ data, update, onPlan, onExplore, onOpenA
   async function mark(thought, next) {
     if (pending) return
     setPending(thought.id)
-    let changed = false
-    const saved = await update(current => ({
-      ...current,
-      thoughts: current.thoughts.map(row => {
-        if (row.id !== thought.id || row.updatedAt !== thought.updatedAt) return row
-        changed = true
-        return { ...row, status: next, updatedAt: Date.now() }
-      }),
-    }))
-    if (saved) setStatus(changed ? (next === 'let-go' ? 'Thought let go.' : 'Thought parked.') : 'This thought has changed. Try again.')
+    let stale = false
+    const saved = await update(current => {
+      const row = current.thoughts.find(item => item.id === thought.id && item.updatedAt === thought.updatedAt)
+      if (!row) {
+        stale = true
+        return current
+      }
+      return {
+        ...current,
+        thoughts: current.thoughts.map(item => item === row
+          ? { ...item, status: next, updatedAt: Math.max(Date.now(), item.updatedAt + 1) }
+          : item),
+      }
+    })
+    if (saved) setStatus(next === 'let-go' ? 'Thought let go.' : 'Thought parked.')
+    else if (stale) setStatus('This thought has changed. Try again.')
     setPending(null)
   }
 

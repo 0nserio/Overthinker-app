@@ -8,16 +8,18 @@ export function useWorkspace(service = localWorkspace) {
   const [error, setError] = useState('')
   const [migrationWarning, setMigrationWarning] = useState('')
 
-  const update = useCallback(async change => {
+  const commit = useCallback(async change => {
     try {
-      await service.update(change)
-      setError('')
-      return true
+      const result = await service.update(change)
+      if (result.status === 'applied') setError('')
+      return result
     } catch (error) {
       setError(error.message)
-      return false
+      return { status: 'error' }
     }
   }, [service])
+
+  const update = useCallback(async change => (await commit(change)).status === 'applied', [commit])
 
   useEffect(() => {
     let active = true
@@ -49,5 +51,5 @@ export function useWorkspace(service = localWorkspace) {
     setMigrationWarning('')
   }
 
-  return { data, loading, error, migrationWarning, update, service, clearMigrationWarning }
+  return { data, loading, error, migrationWarning, update, commit, service, clearMigrationWarning }
 }
